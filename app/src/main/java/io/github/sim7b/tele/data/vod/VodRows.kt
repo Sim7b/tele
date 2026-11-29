@@ -26,7 +26,9 @@ data class VodRow(
         // The titles most watched on the Dispatcharr server (last: the rows kept on the device store the position)
         SERVER_POPULAR,
         // The titles added this week on the Dispatcharr server, the followed series with a new episode
-        SERVER_ADDED, NEW_EPISODES
+        SERVER_ADDED, NEW_EPISODES,
+        // Titles TMDB recommends after the one watched last ([VodRow.name]: its name)
+        BECAUSE_WATCHED
     }
 }
 
@@ -51,6 +53,8 @@ object VodRows {
         serverAdded: List<String> = emptyList(),
         // The latest episode found of the followed series, by title key, and the time now
         newEpisodes: Map<String, NewEpisode> = emptyMap(),
+        // The title watched last and the keys of the titles TMDB recommends after it
+        becauseWatched: Pair<String, List<String>>? = null,
         now: Long = System.currentTimeMillis()
     ): List<VodRow> {
         if (titles.isEmpty()) return emptyList()
@@ -64,6 +68,11 @@ object VodRows {
 
         rows += VodRow(VodRow.Kind.CONTINUE, continuing(byKey, progress).map { it.first })
         rows += VodRow(VodRow.Kind.NEW_EPISODES, withNewEpisode(byKey, progress, newEpisodes, now))
+        becauseWatched?.let { (watchedKey, keys) ->
+            byKey[watchedKey]?.let { watched ->
+                rows += VodRow(VodRow.Kind.BECAUSE_WATCHED, keys.mapNotNull { byKey[it] }.filter { it.key != watchedKey }.distinctBy { it.key }.take(ROW_SIZE), watched.title)
+            }
+        }
         rows += VodRow(VodRow.Kind.TRENDING, ranked(Ranking.TRENDING, TRENDING_SIZE), ranked = true)
         rows += VodRow(VodRow.Kind.SERVER_POPULAR, serverPopular.mapNotNull { byKey[it] }.distinctBy { it.key }.take(TRENDING_SIZE), ranked = true)
         rows += VodRow(VodRow.Kind.SERVER_ADDED, serverAdded.mapNotNull { byKey[it] }.distinctBy { it.key }.take(ROW_SIZE))
@@ -96,6 +105,10 @@ object VodRows {
      * Started and not finished, the latest first; a series once, from its latest episode, with the
      * progress of that episode.
      */
+    /** The title watched last (finished or under way), the one its recommendations follow. */
+    fun lastWatched(progress: Map<String, VodProgress>): String? =
+        progress.values.filter { it.positionMs > 0 }.maxByOrNull { it.updatedAt }?.titleKey
+
     fun continuing(byKey: Map<String, VodTitle>, progress: Map<String, VodProgress>, limit: Int = ROW_SIZE): List<Pair<VodTitle, VodProgress>> =
         progress.values
             .filter { !it.finished && it.positionMs > 0 }

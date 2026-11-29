@@ -4,6 +4,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.annotation.StringRes
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.DisposableEffect
 import io.github.sim7b.tele.ui.components.QrCode
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import io.github.sim7b.tele.data.model.ChannelList
 import io.github.sim7b.tele.data.model.PreviewDelay
+import io.github.sim7b.tele.data.model.StartScreen
 import io.github.sim7b.tele.data.model.HomeRow
 import io.github.sim7b.tele.data.model.HomeStyle
 import io.github.sim7b.tele.data.vod.VersionOrder
@@ -36,6 +38,8 @@ import io.github.sim7b.tele.ui.vod.countryName
 import io.github.sim7b.tele.ui.vod.languageName
 import io.github.sim7b.tele.ui.vod.sortLabel
 import androidx.compose.ui.res.pluralStringResource
+import kotlinx.coroutines.flow.map
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import io.github.sim7b.tele.R
@@ -184,6 +188,7 @@ fun SettingsScreen(
     val currentAccent by repository.accentColor.collectAsState()
     val currentQuality by repository.qualityPreference.collectAsState()
     val previewDelay by repository.previewDelay.collectAsState()
+    val startScreen by repository.startScreen.collectAsState()
     val homeLayout by repository.homeLayout.collectAsState()
     val followedSport by repository.followedSport.collectAsState()
     val sportAlerts by repository.sportAlerts.collectAsState()
@@ -228,6 +233,9 @@ fun SettingsScreen(
     val traktApp by repository.traktApp.collectAsState()
     val traktSession by repository.traktSession.collectAsState()
     var linkingTrakt by remember { mutableStateOf(false) }
+    val simklClientId by repository.simklClientId.collectAsState()
+    val simklToken by repository.simklToken.collectAsState()
+    var linkingSimkl by remember { mutableStateOf(false) }
     val subtitleLanguages by repository.subtitleLanguages.collectAsState()
     val currentBouquet by repository.bouquet.collectAsState()
     val hiddenIds by repository.hiddenIds.collectAsState()
@@ -280,6 +288,8 @@ fun SettingsScreen(
 
     // Choices of the setting opened (a panel on the right side), and the row the focus comes back to
     var panel by remember { mutableStateOf<SettingsPanel?>(null) }
+    var phoneRemoteShown by remember { mutableStateOf(false) }
+    if (phoneRemoteShown) PhoneRemoteDialog(onDismiss = { phoneRemoteShown = false })
     val rowFocus = remember { HashMap<String, FocusRequester>() }
     // First row of the open section: → from the menu lands on it (then on the row last focused there)
     val contentStart = remember { FocusRequester() }
@@ -586,6 +596,25 @@ fun SettingsScreen(
                                         modifier = Modifier.focusRequester(focusOf(SettingsPanel.Preview))
                                     )
                                 }
+                                if (previewDelay != PreviewDelay.OFF) {
+                                    item {
+                                        val previewSound by repository.previewSound.collectAsState()
+                                        SettingRow(
+                                            label = stringResource(R.string.settings_preview_sound),
+                                            description = stringResource(R.string.settings_preview_sound_description),
+                                            toggle = previewSound,
+                                            onClick = { repository.setPreviewSound(!previewSound) }
+                                        )
+                                    }
+                                }
+                                item {
+                                    SettingRow(
+                                        label = stringResource(R.string.settings_start_screen_title),
+                                        value = startScreenLabel(startScreen),
+                                        onClick = { open(SettingsPanel.Start) },
+                                        modifier = Modifier.focusRequester(focusOf(SettingsPanel.Start))
+                                    )
+                                }
                                 item {
                                     SettingRow(
                                         label = stringResource(R.string.settings_audio_leveling),
@@ -641,14 +670,17 @@ fun SettingsScreen(
                                     )
                                 }
                                 item {
+                                    // Automatic: the size of this device is shown
+                                    val played = bufferSize.resolve(io.github.sim7b.tele.data.model.MemoryBudget.current.tier, stalls = 0)
                                     SettingRow(
                                         label = stringResource(R.string.settings_buffer),
                                         description = stringResource(
                                             R.string.settings_buffer_description,
-                                            bufferSize.minMs / 1000, bufferSize.maxMs / 1000, bufferSize.startMs / 1000f
-                                        ),
+                                            played.minMs / 1000, played.maxMs / 1000, played.startMs / 1000f
+                                        ) + if (bufferSize == BufferSize.AUTO) "\n" + stringResource(R.string.settings_buffer_auto_description) else "",
                                         value = stringResource(
                                             when (bufferSize) {
+                                                BufferSize.AUTO -> R.string.settings_buffer_auto
                                                 BufferSize.SMALL -> R.string.settings_buffer_small
                                                 BufferSize.NORMAL -> R.string.settings_buffer_normal
                                                 BufferSize.LARGE -> R.string.settings_buffer_large
@@ -664,6 +696,19 @@ fun SettingsScreen(
                                         description = stringResource(R.string.settings_timeshift_description),
                                         toggle = timeshift,
                                         onClick = { repository.setTimeshift(!timeshift) }
+                                    )
+                                }
+                                item {
+                                    val vlcFallback by repository.vlcFallback.collectAsState()
+                                    val context = LocalContext.current
+                                    val installed = remember { io.github.sim7b.tele.playback.Vlc.isInstalled(context) }
+                                    SettingRow(
+                                        label = stringResource(R.string.settings_vlc_fallback),
+                                        description = stringResource(
+                                            if (installed) R.string.settings_vlc_fallback_description else R.string.settings_vlc_missing
+                                        ),
+                                        toggle = vlcFallback,
+                                        onClick = { repository.setVlcFallback(!vlcFallback) }
                                     )
                                 }
                                 item { SettingGroup(title = stringResource(R.string.vod_filter_subtitles)) }
@@ -756,6 +801,28 @@ fun SettingsScreen(
                                 }
                                 if (vodEnabled) {
                                     item { KeyRow(ApiKeyService.TMDB, tmdbKey) }
+                                    // Fanart.tv: the key of the TV (the one of the plugin is used without it), and which comes first
+                                    item {
+                                        val fanartKey by repository.fanartKey.collectAsState()
+                                        KeyRow(ApiKeyService.FANART, fanartKey)
+                                    }
+                                    item {
+                                        val priority by repository.artworkPriority.collectAsState()
+                                        SettingRow(
+                                            label = stringResource(R.string.settings_artwork_priority),
+                                            description = stringResource(R.string.settings_artwork_priority_description),
+                                            value = stringResource(
+                                                if (priority == io.github.sim7b.tele.data.remote.ArtworkPriority.FANART_FIRST) R.string.settings_artwork_fanart_first
+                                                else R.string.settings_artwork_tmdb_first
+                                            ),
+                                            onClick = {
+                                                repository.setArtworkPriority(
+                                                    if (priority == io.github.sim7b.tele.data.remote.ArtworkPriority.FANART_FIRST) io.github.sim7b.tele.data.remote.ArtworkPriority.TMDB_FIRST
+                                                    else io.github.sim7b.tele.data.remote.ArtworkPriority.FANART_FIRST
+                                                )
+                                            }
+                                        )
+                                    }
                                     // Trakt: its application (id and secret, created on trakt.tv), then the account linked by a code
                                     item {
                                         SettingGroup(title = "Trakt", caption = stringResource(R.string.settings_trakt_description))
@@ -767,6 +834,16 @@ fun SettingsScreen(
                                             label = stringResource(R.string.settings_trakt_account),
                                             value = stringResource(if (traktSession != null) R.string.settings_trakt_linked else R.string.settings_trakt_not_linked),
                                             onClick = { if (traktSession != null) repository.setTraktSession(null) else linkingTrakt = true }
+                                        )
+                                    }
+                                    // Simkl: its application (client ID created on simkl.com), then the account linked by a PIN
+                                    item { SettingGroup(title = "Simkl", caption = stringResource(R.string.settings_simkl_description)) }
+                                    item { KeyRow(ApiKeyService.SIMKL_ID, simklClientId) }
+                                    if (simklClientId.isNotBlank()) item {
+                                        SettingRow(
+                                            label = stringResource(R.string.settings_simkl_account),
+                                            value = stringResource(if (simklToken != null) R.string.settings_trakt_linked else R.string.settings_trakt_not_linked),
+                                            onClick = { if (simklToken != null) repository.setSimklToken(null) else linkingSimkl = true }
                                         )
                                     }
                                     // Categories loaded from each source (chosen at the first opening)
@@ -812,6 +889,14 @@ fun SettingsScreen(
                                             description = stringResource(R.string.settings_vod_theater_description),
                                             toggle = !vodDisplay.hideTheater,
                                             onClick = { repository.setVodDisplay(vodDisplay.copy(hideTheater = !vodDisplay.hideTheater)) }
+                                        )
+                                    }
+                                    item {
+                                        SettingRow(
+                                            label = stringResource(R.string.settings_vod_tmdb_only_title),
+                                            description = stringResource(R.string.settings_vod_tmdb_only_description),
+                                            toggle = vodDisplay.tmdbOnly,
+                                            onClick = { repository.setVodDisplay(vodDisplay.copy(tmdbOnly = !vodDisplay.tmdbOnly)) }
                                         )
                                     }
                                     item {
@@ -1087,6 +1172,31 @@ fun SettingsScreen(
                                     )
                                 }
                                 item {
+                                    val dns by repository.dnsChoice.collectAsState()
+                                    SettingRow(
+                                        label = stringResource(R.string.settings_dns_title),
+                                        description = stringResource(R.string.settings_dns_description),
+                                        value = stringResource(io.github.sim7b.tele.data.remotecontrol.RemoteSettings.dnsLabel(dns)),
+                                        onClick = { open(SettingsPanel.Dns) },
+                                        modifier = Modifier.focusRequester(focusOf(SettingsPanel.Dns))
+                                    )
+                                }
+                                item {
+                                    SettingRow(
+                                        label = stringResource(R.string.settings_storage_title),
+                                        description = stringResource(R.string.settings_storage_description),
+                                        onClick = { open(SettingsPanel.Storage) },
+                                        modifier = Modifier.focusRequester(focusOf(SettingsPanel.Storage))
+                                    )
+                                }
+                                item {
+                                    SettingRow(
+                                        label = stringResource(R.string.settings_remote_title),
+                                        description = stringResource(R.string.settings_remote_description),
+                                        onClick = { phoneRemoteShown = true }
+                                    )
+                                }
+                                item {
                                     SettingRow(
                                         label = stringResource(R.string.settings_show_guide),
                                         description = stringResource(R.string.settings_help_description),
@@ -1244,6 +1354,86 @@ fun SettingsScreen(
                     },
                     onDismiss = close
                 )
+                SettingsPanel.Dns -> {
+                    val dns by repository.dnsChoice.collectAsState()
+                    val customUrl by repository.dnsCustomUrl.collectAsState()
+                    var typing by remember { mutableStateOf(false) }
+                    if (typing) {
+                        DnsUrlDialog(current = customUrl, onSave = { url ->
+                            repository.setDns(io.github.sim7b.tele.data.remote.DnsChoice.CUSTOM, url)
+                            typing = false
+                        }, onDismiss = { typing = false })
+                    } else {
+                        ChoicePanel(
+                            title = stringResource(R.string.settings_dns_title),
+                            description = stringResource(R.string.settings_dns_description),
+                            choices = io.github.sim7b.tele.data.remote.DnsChoice.entries.map { choice ->
+                                Choice(
+                                    label = stringResource(io.github.sim7b.tele.data.remotecontrol.RemoteSettings.dnsLabel(choice)),
+                                    selected = choice == dns,
+                                    description = if (choice == io.github.sim7b.tele.data.remote.DnsChoice.CUSTOM) customUrl.ifBlank { null } else null,
+                                    onClick = {
+                                        if (choice == io.github.sim7b.tele.data.remote.DnsChoice.CUSTOM) typing = true else repository.setDns(choice)
+                                    }
+                                )
+                            },
+                            onDismiss = close
+                        )
+                    }
+                }
+                SettingsPanel.Storage -> {
+                    val context = LocalContext.current
+                    val usage = remember {
+                        io.github.sim7b.tele.data.storage.StorageUsage(
+                            context.cacheDir, context.noBackupFilesDir, context.getExternalFilesDir("recordings")
+                        )
+                    }
+                    var sizes by remember { mutableStateOf<Map<io.github.sim7b.tele.data.storage.StorageUsage.Kind, Long>>(emptyMap()) }
+                    var version by remember { mutableIntStateOf(0) }
+                    LaunchedEffect(version) { sizes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { usage.sizes() } }
+                    val scope = rememberCoroutineScope()
+                    val runtime = Runtime.getRuntime()
+                    val heapUsed = (runtime.totalMemory() - runtime.freeMemory()) / MEGABYTE
+                    val free = context.noBackupFilesDir.usableSpace / MEGABYTE
+                    ChoicePanel(
+                        title = stringResource(R.string.settings_storage_title),
+                        description = stringResource(
+                            R.string.settings_storage_memory,
+                            heapUsed, runtime.maxMemory() / MEGABYTE,
+                            io.github.sim7b.tele.ui.components.Device.totalMemoryBytes / MEGABYTE, free
+                        ),
+                        style = ChoiceStyle.ACTIONS,
+                        choices = io.github.sim7b.tele.data.storage.StorageUsage.Kind.entries.map { kind ->
+                            Choice(
+                                label = storageLabel(kind),
+                                trailing = sizes[kind]?.let { android.text.format.Formatter.formatShortFileSize(context, it) },
+                                description = if (kind.clearable) stringResource(R.string.settings_storage_clear) else null,
+                                onClick = {
+                                    if (!kind.clearable) return@Choice
+                                    scope.launch {
+                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                            if (kind == io.github.sim7b.tele.data.storage.StorageUsage.Kind.IMAGES) {
+                                                coil.Coil.imageLoader(context).diskCache?.clear()
+                                            }
+                                            usage.clear(kind)
+                                        }
+                                        if (kind == io.github.sim7b.tele.data.storage.StorageUsage.Kind.IMAGES) coil.Coil.imageLoader(context).memoryCache?.clear()
+                                        version++
+                                    }
+                                }
+                            )
+                        },
+                        onDismiss = close
+                    )
+                }
+                SettingsPanel.Start -> ChoicePanel(
+                    title = stringResource(R.string.settings_start_screen_title),
+                    description = stringResource(R.string.settings_start_screen_description),
+                    choices = StartScreen.entries.map { screen ->
+                        Choice(label = startScreenLabel(screen), selected = screen == startScreen, onClick = { repository.setStartScreen(screen) })
+                    },
+                    onDismiss = close
+                )
                 SettingsPanel.Preview -> ChoicePanel(
                     title = stringResource(R.string.settings_preview_title),
                     description = stringResource(R.string.settings_preview_description),
@@ -1291,6 +1481,8 @@ fun SettingsScreen(
                                     ApiKeyService.OPENSUBTITLES -> repository.setOpenSubtitlesKey("")
                                     ApiKeyService.TRAKT_ID -> repository.setTraktApp(clientId = "")
                                     ApiKeyService.TRAKT_SECRET -> repository.setTraktApp(clientSecret = "")
+                                    ApiKeyService.SIMKL_ID -> repository.setSimklClientId("")
+                                    ApiKeyService.FANART -> repository.setFanartKey("")
                                 }
                             },
                             icon = Icons.Filled.Delete,
@@ -1386,6 +1578,8 @@ fun SettingsScreen(
                         ApiKeyService.OPENSUBTITLES -> repository.setOpenSubtitlesKey(key)
                         ApiKeyService.TRAKT_ID -> repository.setTraktApp(clientId = key)
                         ApiKeyService.TRAKT_SECRET -> repository.setTraktApp(clientSecret = key)
+                        ApiKeyService.SIMKL_ID -> repository.setSimklClientId(key)
+                        ApiKeyService.FANART -> repository.setFanartKey(key)
                     }
                     editingKey = null
                 }
@@ -1520,6 +1714,9 @@ fun SettingsScreen(
         if (showReceiveConfig) {
             ReceiveConfigDialog(repository = repository, onDismiss = { showReceiveConfig = false })
         }
+        if (linkingSimkl) {
+            SimklLinkDialog(clientId = simklClientId, onLinked = { repository.setSimklToken(it) }, onDismiss = { linkingSimkl = false })
+        }
         if (linkingTrakt) {
             TraktLinkDialog(app = traktApp, onLinked = { repository.setTraktSession(it) }, onDismiss = { linkingTrakt = false })
         }
@@ -1567,6 +1764,9 @@ private sealed interface SettingsPanel {
     data class ListActions(val id: String) : SettingsPanel
     data object Quality : SettingsPanel
     data object Preview : SettingsPanel
+    data object Start : SettingsPanel
+    data object Storage : SettingsPanel
+    data object Dns : SettingsPanel
     data object Leveling : SettingsPanel
     data object SubtitleLanguages : SettingsPanel
     data class KeyActions(val service: ApiKeyService) : SettingsPanel
@@ -1691,6 +1891,14 @@ private enum class ApiKeyService(
     TRAKT_SECRET(
         "Trakt", "https://trakt.tv/oauth/applications", R.string.settings_trakt_secret_dialog_title, R.string.settings_trakt_dialog_hint,
         R.string.settings_trakt_secret, R.string.settings_trakt_description
+    ),
+    FANART(
+        "Fanart.tv", "https://fanart.tv/get-an-api-key/", R.string.settings_fanart_dialog_title, R.string.settings_fanart_dialog_hint,
+        R.string.settings_fanart_title, R.string.settings_fanart_description
+    ),
+    SIMKL_ID(
+        "Simkl", "https://simkl.com/settings/developer/", R.string.settings_simkl_id_dialog_title, R.string.settings_simkl_dialog_hint,
+        R.string.settings_simkl_id, R.string.settings_simkl_description
     )
 }
 
@@ -1835,6 +2043,7 @@ private fun vodRowLabel(kind: VodRow.Kind): String = stringResource(
         VodRow.Kind.TRENDING -> R.string.vod_row_trending
         VodRow.Kind.SERVER_POPULAR -> R.string.vod_row_server_popular
         VodRow.Kind.SERVER_ADDED -> R.string.vod_row_server_added
+        VodRow.Kind.BECAUSE_WATCHED -> R.string.vod_row_because_watched_setting
         VodRow.Kind.NEW_EPISODES -> R.string.vod_row_new_episodes
         VodRow.Kind.MY_LIST -> R.string.vod_row_my_list
         VodRow.Kind.COLLECTION -> R.string.settings_vod_collections_row
@@ -1863,6 +2072,61 @@ private fun homeRowLabel(row: HomeRow): Int = when (row) {
     HomeRow.TRAKT -> R.string.home_row_trakt
     HomeRow.CATEGORIES -> R.string.home_row_categories
 }
+
+private const val MEGABYTE = 1024L * 1024
+
+/** The https address of a DNS over HTTPS service, typed with the TV keyboard (or from the phone remote). */
+@Composable
+private fun DnsUrlDialog(current: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    var invalid by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { focus.requestFocusWithRetry() }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .dialogWidth(560.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(SurfaceDark)
+                .padding(24.dp)
+        ) {
+            Text(text = stringResource(R.string.settings_dns_custom_url), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+            Spacer(modifier = Modifier.height(12.dp))
+            TransferTextField(
+                placeholder = current.ifBlank { "https://dns.example/dns-query" },
+                keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri,
+                focusRequester = focus,
+                onDone = { url ->
+                    if (io.github.sim7b.tele.data.remote.AppDns.validCustomUrl(url) != null) onSave(url.trim()) else invalid = true
+                }
+            )
+            if (invalid) Text(text = stringResource(R.string.settings_dns_invalid), fontSize = 13.sp, color = Color(0xFFF87171), modifier = Modifier.padding(top = 8.dp))
+        }
+    }
+}
+
+@Composable
+private fun storageLabel(kind: io.github.sim7b.tele.data.storage.StorageUsage.Kind): String = stringResource(
+    when (kind) {
+        io.github.sim7b.tele.data.storage.StorageUsage.Kind.IMAGES -> R.string.settings_storage_images
+        io.github.sim7b.tele.data.storage.StorageUsage.Kind.GUIDES -> R.string.settings_storage_guides
+        io.github.sim7b.tele.data.storage.StorageUsage.Kind.CHANNELS -> R.string.settings_storage_channels
+        io.github.sim7b.tele.data.storage.StorageUsage.Kind.VOD -> R.string.settings_storage_vod
+        io.github.sim7b.tele.data.storage.StorageUsage.Kind.TIMESHIFT -> R.string.settings_storage_timeshift
+        io.github.sim7b.tele.data.storage.StorageUsage.Kind.RECORDINGS -> R.string.settings_storage_recordings
+    }
+)
+
+@Composable
+private fun startScreenLabel(screen: StartScreen): String = stringResource(
+    when (screen) {
+        StartScreen.HOME -> R.string.settings_start_home
+        StartScreen.LAST_CHANNEL -> R.string.settings_start_last_channel
+        StartScreen.GUIDE -> R.string.settings_start_guide
+        StartScreen.MOVIES -> R.string.settings_start_movies
+        StartScreen.SERIES -> R.string.settings_start_series
+        StartScreen.LAST_SECTION -> R.string.settings_start_last_section
+    }
+)
 
 @Composable
 private fun previewDelayLabel(delay: PreviewDelay): String = when (delay) {
@@ -2026,7 +2290,7 @@ private fun OptionButton(
 /** Pill-shaped action button, with an optional icon. */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun ActionButton(
+internal fun ActionButton(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -2066,6 +2330,26 @@ private fun ActionButton(
             Text(text = label, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = contentColor)
         }
     }
+}
+
+@Composable
+private fun SubscriptionLine(subscription: io.github.sim7b.tele.data.model.Subscription) {
+    val parts = listOfNotNull(
+        subscription.expiresAtMillis?.let { end ->
+            val days = subscription.daysLeft() ?: 0
+            stringResource(R.string.settings_subscription_ends, java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(end))) +
+                " (" + pluralStringResource(R.plurals.settings_subscription_days_left, days, days) + ")"
+        } ?: stringResource(R.string.settings_subscription_unlimited),
+        subscription.maxConnections?.let { max ->
+            pluralStringResource(R.plurals.settings_subscription_connections, max, subscription.activeConnections ?: 0, max)
+        }
+    )
+    Text(
+        text = parts.joinToString("  ·  "),
+        fontSize = 12.sp,
+        color = if (subscription.endsSoon()) Color(0xFFFFB74D) else TextSecondary,
+        modifier = Modifier.padding(top = 2.dp)
+    )
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -2127,6 +2411,11 @@ private fun ServerConfigCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                // Xtream: end of the subscription and connections in use, as the provider tells
+                val subscription by remember(config.id) {
+                    io.github.sim7b.tele.data.model.Subscriptions.bySource.map { it[config.id] }
+                }.collectAsState(initial = null)
+                subscription?.let { SubscriptionLine(it) }
             }
 
             Spacer(modifier = Modifier.height(12.dp))

@@ -129,6 +129,8 @@ import java.util.Date
 fun VodPlayerScreen(
     request: VodPlayRequest,
     playerManager: TvPlayerManager,
+    // VLC installed and allowed for this file: opens it there from where it is (after a failure)
+    onOpenInVlc: (() -> Unit)? = null,
     streamAuths: List<ApiKeyAuth>,
     userAgent: String?,
     onProgress: (request: VodPlayRequest, positionMs: Long, durationMs: Long) -> Unit,
@@ -442,7 +444,9 @@ fun VodPlayerScreen(
                     }
                     // Menu (on the remotes that send it to apps): the playback options
                     KeyEvent.KEYCODE_MENU -> {
-                        if (down && native.repeatCount == 0 && !upNext) {
+                        if (down && native.repeatCount == 0 && error != null && onOpenInVlc != null) {
+                            onOpenInVlc()
+                        } else if (down && native.repeatCount == 0 && !upNext) {
                             showControls = false
                             showOptions = true
                         }
@@ -729,8 +733,12 @@ fun VodPlayerScreen(
                 Text(text = message.resolve(), fontSize = 14.sp, color = Color.White.copy(alpha = 0.8f), modifier = Modifier.padding(top = 8.dp))
                 if (Device.isTouch) {
                     Pill(text = stringResource(R.string.home_retry), onClick = { playerManager.retry() }, modifier = Modifier.padding(top = 14.dp))
+                    onOpenInVlc?.let { Pill(text = stringResource(R.string.player_open_vlc), onClick = it, modifier = Modifier.padding(top = 10.dp)) }
                 } else {
                     Text(text = stringResource(R.string.vod_player_retry_hint), fontSize = 13.sp, color = Color.White.copy(alpha = 0.6f), modifier = Modifier.padding(top = 14.dp))
+                    if (onOpenInVlc != null) {
+                        Text(text = stringResource(R.string.player_vlc_hint), fontSize = 13.sp, color = Color.White.copy(alpha = 0.6f), modifier = Modifier.padding(top = 4.dp))
+                    }
                 }
             }
         }

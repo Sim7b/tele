@@ -121,6 +121,8 @@ fun PlayerScreen(
     channel: Channel,
     channels: List<Channel>,
     playerManager: TvPlayerManager,
+    // VLC installed and allowed for this stream: opens it there (after a failure)
+    onOpenInVlc: (() -> Unit)? = null,
     // Category order of the channel panel, as on the home screen
     categoryOrder: List<String> = emptyList(),
     // Dispatcharr keys of the enabled servers: each one only goes to its own server (origin check)
@@ -399,8 +401,13 @@ fun PlayerScreen(
                     // Right arrow (or Menu): playback options, mirroring the channel panel on the left
                     KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_DPAD_RIGHT -> {
                         if (repeatCount == 0) {
-                            showOverlay = false
-                            showOptionsPanel = true
+                            // Failed: Menu opens the stream in VLC
+                            if (errorMessage != null && onOpenInVlc != null && keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU) {
+                                onOpenInVlc()
+                            } else {
+                                showOverlay = false
+                                showOptionsPanel = true
+                            }
                         }
                         true
                     }
@@ -557,6 +564,7 @@ fun PlayerScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         VodChip(label = stringResource(R.string.home_retry), selected = false, onClick = { playerManager.retry() })
                         VodChip(label = stringResource(R.string.player_other_stream), selected = false, onClick = { showStreamPicker = true })
+                        onOpenInVlc?.let { VodChip(label = stringResource(R.string.player_open_vlc), selected = false, onClick = it) }
                     }
                 } else {
                     Text(
@@ -572,6 +580,10 @@ fun PlayerScreen(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium
                     )
+                    if (onOpenInVlc != null) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(text = stringResource(R.string.player_vlc_hint), color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    }
                 }
             }
         }

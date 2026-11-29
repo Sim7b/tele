@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="<!--LANG-->">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#080b10">
+<title>Télé</title>
+<style>
+:root{--bg:#080b10;--card:#111722;--line:#243044;--text:#f8fafc;--muted:#94a3b8;--accent:#06b6d4;--bad:#f87171}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,sans-serif;padding:0 16px 96px;max-width:560px;margin-inline:auto}
+header{padding:18px 0 8px;font-size:20px;font-weight:600}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#0d121b;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;background:none;border:0;color:var(--muted);padding:14px 4px;font-size:13px}
+nav button.on{color:var(--accent);font-weight:600}
+section{display:none}section.on{display:block}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:10px 0}
+.now{display:flex;gap:12px;align-items:center}
+.now img{width:64px;height:64px;object-fit:contain;border-radius:8px;background:#0b0f16}
+.now .t{font-size:16px;font-weight:600}.muted{color:var(--muted);font-size:13px}
+.bar{height:4px;background:var(--line);border-radius:2px;margin-top:10px;overflow:hidden}.bar i{display:block;height:100%;background:var(--accent);width:0}
+.row{display:flex;gap:8px;margin:8px 0}.row button{flex:1}
+button.b{background:#1a2333;color:var(--text);border:1px solid var(--line);border-radius:12px;padding:14px 6px;font-size:16px;min-height:52px}
+button.b:active{background:#243044}button.p{background:var(--accent);color:#041016;border:0;font-weight:600}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+.pad button{min-height:64px;font-size:22px}
+label{display:block;color:var(--muted);font-size:13px;margin:12px 0 6px}
+select,input{width:100%;padding:12px;font-size:16px;border-radius:10px;border:1px solid var(--line);background:#0b0f16;color:var(--text)}
+.item{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.item:last-child{border-bottom:0}.item .grow{flex:1;min-width:0}.item img{width:44px;height:44px;object-fit:contain;border-radius:6px;background:#0b0f16}
+.item .n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.switch{appearance:none;width:46px;height:28px;border-radius:14px;background:var(--line);position:relative;flex:none;padding:0;border:0}
+.switch:checked{background:var(--accent)}.switch::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:11px;background:#fff;transition:left .15s}
+.switch:checked::after{left:21px}
+h2{font-size:15px;margin:18px 0 4px;color:var(--muted);font-weight:600}
+.toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:#1e293b;padding:10px 16px;border-radius:10px;display:none}
+</style>
+</head>
+<body>
+<header id="title"></header>
+
+<section id="remote" class="on">
+  <div class="card"><div class="now"><img id="np-img" alt="" hidden><div class="grow"><div class="t" id="np-title"></div><div class="muted" id="np-sub"></div></div></div>
+    <div class="bar" id="np-bar" hidden><i id="np-progress"></i></div></div>
+  <div class="row"><button class="b" data-cmd="seek" data-v="-10000">⏪ 10</button><button class="b p" data-key="PLAY_PAUSE">⏯</button><button class="b" data-cmd="seek" data-v="30000">30 ⏩</button></div>
+  <div class="row"><button class="b" data-key="CHANNEL_DOWN">CH −</button><button class="b" data-key="CHANNEL_UP">CH +</button></div>
+  <div class="row"><button class="b" data-cmd="volume" data-v="-1">🔉</button><button class="b" data-cmd="volume" data-v="0" id="mute"></button><button class="b" data-cmd="volume" data-v="1">🔊</button></div>
+  <div class="pad">
+    <button class="b" data-key="HOME">⌂</button><button class="b" data-key="UP">▲</button><button class="b" data-key="MENU">≡</button>
+    <button class="b" data-key="LEFT">◀</button><button class="b p" data-key="OK">OK</button><button class="b" data-key="RIGHT">▶</button>
+    <button class="b" data-key="BACK">↩</button><button class="b" data-key="DOWN">▼</button><button class="b" data-key="INFO">ⓘ</button>
+  </div>
+  <div id="tracks" hidden>
+    <label id="l-audio"></label><select id="audio"></select>
+    <label id="l-subs"></label><select id="subs"></select>
+  </div>
+</section>
+
+<section id="search">
+  <input id="q" type="search" autocomplete="off" enterkeyhint="search">
+  <div id="results"></div>
+</section>
+
+<section id="settings"><div id="settings-list"></div></section>
+
+<section id="sources"><div id="sources-list"></div><button class="b p" id="add" style="width:100%"></button><div id="form"></div></section>
+
+<nav>
+  <button data-tab="remote" class="on" id="t-remote"></button><button data-tab="search" id="t-search"></button>
+  <button data-tab="settings" id="t-settings"></button><button data-tab="sources" id="t-sources"></button>
+</nav>
+<div class="toast" id="toast"></div>
+
+<script>
+const T = /*TEXTS*/{};
+const $ = id => document.getElementById(id);
+function el(tag, props, children) {
+  const node = document.createElement(tag);
+  Object.entries(props || {}).forEach(([k, v]) => { if (k === 'text') node.textContent = v; else if (k === 'on') Object.entries(v).forEach(([e, f]) => node.addEventListener(e, f)); else node[k] = v; });
+  (children || []).forEach(c => node.appendChild(c));
+  return node;
+}
+function toast(text) { const t = $('toast'); t.textContent = text; t.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = 'none', 1800); }
+async function api(path, body) {
+  const options = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Tele': '1' }, body: JSON.stringify(body) };
+  const response = await fetch(path, options);
+  if (response.status === 403) { location.reload(); throw new Error('unpaired'); }
+  return response.json().catch(() => ({}));
+}
+function safeImage(url) { return typeof url === 'string' && /^https?:\/\//.test(url) ? url : ''; }
+
+$('title').textContent = T.title;
+document.title = T.title;
+['remote', 'search', 'settings', 'sources'].forEach(tab => $('t-' + tab).textContent = T['tab' + tab[0].toUpperCase() + tab.slice(1)]);
+$('mute').textContent = '🔇';
+$('l-audio').textContent = T.audio; $('l-subs').textContent = T.subtitles;
+$('q').placeholder = T.searchHint; $('add').textContent = T.addSource;
+
+document.querySelectorAll('nav button').forEach(button => button.addEventListener('click', () => {
+  document.querySelectorAll('nav button, section').forEach(n => n.classList.remove('on'));
+  button.classList.add('on'); $(button.dataset.tab).classList.add('on');
+  if (button.dataset.tab === 'settings') loadSettings();
+  if (button.dataset.tab === 'sources') loadSources();
+}));
+document.querySelectorAll('[data-key]').forEach(b => b.addEventListener('click', () => { api('/api/key', { key: b.dataset.key }); if (navigator.vibrate) navigator.vibrate(10); }));
+document.querySelectorAll('[data-cmd]').forEach(b => b.addEventListener('click', () => api('/api/command', { name: b.dataset.cmd, value: Number(b.dataset.v) })));
+
+// ---------------------------------------------------------------- Now playing
+function fillTracks(select, list, offLabel) {
+  select.replaceChildren();
+  if (offLabel) select.appendChild(el('option', { value: '-1', text: offLabel }));
+  list.forEach(track => select.appendChild(el('option', { value: String(track.index), text: track.label, selected: track.selected })));
+}
+async function refresh() {
+  if (document.hidden || !$('remote').classList.contains('on')) return;
+  const state = await api('/api/state').catch(() => null);
+  if (!state) return;
+  const playing = state.playing;
+  $('np-title').textContent = state.app === false ? T.appClosed : playing ? playing.title : T.nothing;
+  $('np-sub').textContent = playing ? (playing.subtitle || (playing.live ? T.live : '')) : '';
+  const image = playing ? safeImage(playing.image) : '';
+  $('np-img').hidden = !image; if (image && $('np-img').src !== image) $('np-img').src = image;
+  const progress = playing && playing.durationMs > 0 ? Math.min(100, 100 * playing.positionMs / playing.durationMs) : -1;
+  $('np-bar').hidden = progress < 0; $('np-progress').style.width = progress + '%';
+  const tracks = state.tracks;
+  $('tracks').hidden = !tracks || (!tracks.audio.length && !tracks.subtitles.length);
+  if (tracks && document.activeElement !== $('audio') && document.activeElement !== $('subs')) {
+    fillTracks($('audio'), tracks.audio, null);
+    fillTracks($('subs'), tracks.subtitles, T.off);
+    if (!tracks.subtitles.some(t => t.selected)) $('subs').value = '-1';
+  }
+}
+$('audio').addEventListener('change', e => api('/api/command', { name: 'audio', value: Number(e.target.value) }));
+$('subs').addEventListener('change', e => api('/api/command', { name: 'subtitles', value: Number(e.target.value) }));
+setInterval(refresh, 2000); refresh();
+document.addEventListener('visibilitychange', refresh);
+
+// ---------------------------------------------------------------- Search
+let searchTimer;
+$('q').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(search, 300); });
+async function search() {
+  const query = $('q').value.trim();
+  const results = $('results'); results.replaceChildren();
+  if (!query) return;
+  const found = await api('/api/search?q=' + encodeURIComponent(query));
+  const groups = [[T.channels, found.channels || [], 'channel'], [T.titles, found.titles || [], 'title']];
+  let any = false;
+  groups.forEach(([label, items, kind]) => {
+    if (!items.length) return;
+    any = true;
+    const card = el('div', { className: 'card' }, [el('h2', { text: label })]);
+    items.forEach(item => {
+      const image = safeImage(item.image);
+      card.appendChild(el('div', { className: 'item', on: { click: () => api('/api/play', { kind, id: item.id }).then(() => toast('▶ ' + item.name)) } }, [
+        image ? el('img', { src: image, alt: '' }) : el('span'),
+        el('div', { className: 'grow' }, [el('div', { className: 'n', text: item.name }), el('div', { className: 'muted n', text: item.detail || '' })])
+      ]));
+    });
+    results.appendChild(card);
+  });
+  if (!any) results.appendChild(el('p', { className: 'muted', text: T.noResult }));
+}
+
+// ---------------------------------------------------------------- Settings
+async function setSetting(id, value) {
+  const answer = await api('/api/settings', { id, value: String(value) });
+  toast(answer.ok ? T.saved : T.failed);
+}
+async function loadSettings() {
+  const data = await api('/api/settings');
+  const list = $('settings-list'); list.replaceChildren();
+  (data.sections || []).forEach(section => {
+    const card = el('div', { className: 'card' }, [el('h2', { text: section.label })]);
+    section.items.forEach(item => {
+      if (item.type === 'text') {
+        const input = el('input', { value: item.value, autocomplete: 'off', autocapitalize: 'off', spellcheck: false, on: { change: e => setSetting(item.id, e.target.value) } });
+        card.appendChild(el('label', { text: item.label })); card.appendChild(input);
+      } else if (item.type === 'toggle') {
+        const box = el('input', { type: 'checkbox', className: 'switch', checked: item.value === 'true', on: { change: e => setSetting(item.id, e.target.checked) } });
+        card.appendChild(el('div', { className: 'item' }, [el('div', { className: 'grow', text: item.label }), box]));
+      } else {
+        const select = el('select', { on: { change: e => setSetting(item.id, e.target.value) } });
+        item.options.forEach(o => select.appendChild(el('option', { value: o.value, text: o.label, selected: o.value === item.value })));
+        card.appendChild(el('label', { text: item.label })); card.appendChild(select);
+      }
+    });
+    list.appendChild(card);
+  });
+  if ((data.categories || []).length) {
+    const card = el('div', { className: 'card' }, [el('h2', { text: T.categories })]);
+    data.categories.forEach(c => card.appendChild(el('div', { className: 'item' }, [
+      el('div', { className: 'grow n', text: c.name }),
+      el('input', { type: 'checkbox', className: 'switch', checked: c.shown, on: { change: e => setSetting('category:' + c.name, e.target.checked) } })
+    ])));
+    list.appendChild(card);
+  }
+}
+
+// ---------------------------------------------------------------- Sources
+const typeLabel = { DISPATCHARR: T.dispatcharr, XTREAM: T.xtream, M3U: T.m3u };
+async function loadSources() {
+  const sources = await api('/api/sources');
+  const list = $('sources-list'); list.replaceChildren(); $('form').replaceChildren();
+  const card = el('div', { className: 'card' });
+  (Array.isArray(sources) ? sources : []).forEach(source => card.appendChild(el('div', { className: 'item' }, [
+    el('div', { className: 'grow' }, [el('div', { className: 'n', text: source.name }), el('div', { className: 'muted n', text: typeLabel[source.type] + ' · ' + source.address })]),
+    el('button', { className: 'b', text: T.edit, on: { click: () => editSource(source) } }),
+    el('input', { type: 'checkbox', className: 'switch', checked: source.enabled, on: { change: e => api('/api/sources/enabled', { id: source.id, enabled: e.target.checked }).then(a => toast(a.ok ? T.saved : T.failed)) } })
+  ])));
+  list.appendChild(card);
+}
+$('add').addEventListener('click', () => editSource(null));
+function editSource(source) {
+  const form = $('form'); form.replaceChildren();
+  const card = el('div', { className: 'card' });
+  const fields = {};
+  const type = el('select', {});
+  ['DISPATCHARR', 'XTREAM', 'M3U'].forEach(t => type.appendChild(el('option', { value: t, text: typeLabel[t], selected: source ? source.type === t : t === 'DISPATCHARR' })));
+  card.appendChild(el('label', { text: T.type })); card.appendChild(type);
+  const add = (key, label, value, secret, kept) => {
+    const input = el('input', { value: value || '', type: secret ? 'password' : 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, placeholder: kept ? T.keep : '' });
+    fields[key] = input; card.appendChild(el('label', { text: label })); card.appendChild(input);
+  };
+  add('name', T.name, source && source.name);
+  add('serverUrl', T.address, '', source && source.type === 'M3U', !!source);
+  if (source) fields.serverUrl.placeholder = source.type === 'M3U' ? T.keep : source.address;
+  add('username', T.username, '');
+  add('password', T.password, '', true, source && source.hasPassword);
+  add('apiKey', T.apiKey, '', true, source && source.hasApiKey);
+  add('epgUrl', T.epgUrl, source && source.epgUrl);
+  add('userAgent', T.userAgent, source && source.userAgent);
+  const save = el('button', { className: 'b p', text: T.save, on: { click: async () => {
+    const body = { type: type.value }; if (source) body.id = source.id;
+    Object.entries(fields).forEach(([k, input]) => body[k] = input.value);
+    const answer = await api('/api/sources', body);
+    toast(answer.ok ? T.saved : T.failed);
+    if (answer.ok) loadSources();
+  } } });
+  const cancel = el('button', { className: 'b', text: T.cancel, on: { click: () => form.replaceChildren() } });
+  card.appendChild(el('div', { className: 'row' }, [cancel, save]));
+  form.appendChild(card);
+  card.scrollIntoView({ behavior: 'smooth' });
+}
+</script>
+</body>
+</html>

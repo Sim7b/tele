@@ -40,7 +40,7 @@ object M3uVod {
             year = parsed.year,
             // The logo of an episode is usually the series poster
             posterUrl = entry.logo?.takeIf { it.startsWith("http") },
-            category = entry.group,
+            category = VodShared.text(entry.group),
             streamUrl = entry.url,
             qualityTags = parsed.qualityTags,
             languageTags = parsed.languageTags,

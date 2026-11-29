@@ -96,7 +96,7 @@ object VodNames {
             }
         }
         val title = words.joinToString(" ").trim().trim('-', '|', ':', '–').trim().ifEmpty { raw.trim() }
-        return ParsedVodName(title, year, quality.toList(), language.toList(), season, episode)
+        return ParsedVodName(title, year, VodShared.list(quality.toList()), VodShared.list(language.toList()), season, episode)
     }
 
     private fun tag(word: String, quality: MutableSet<String>, language: MutableSet<String>): Boolean {

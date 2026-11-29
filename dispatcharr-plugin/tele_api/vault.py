@@ -74,6 +74,15 @@ def set_sportsdb_key(key: Optional[str]) -> None:
     _set("sportsdb_key", key.strip() if key else None)
 
 
+def fanart_key() -> Optional[str]:
+    key = _read().get("fanart_key")
+    return key if isinstance(key, str) and key.strip() else None
+
+
+def set_fanart_key(key: Optional[str]) -> None:
+    _set("fanart_key", key.strip() if key else None)
+
+
 def _set(name: str, value) -> None:
     data = _read()
     if value:

@@ -40,7 +40,7 @@ object ChannelSearch {
         // Spaces ignored too: a spoken "M 6" or "tf 1" matches "M6" / "TF1"
         val compactQuery = queryWords.joinToString("")
 
-        return entries.asSequence()
+        val ranked = entries.asSequence()
             .mapNotNull { entry ->
                 val channel = entry.channel
                 val rank = when {
@@ -61,5 +61,18 @@ object ChannelSearch {
             .take(limit)
             .map { it.second }
             .toList()
+        if (ranked.size >= FUZZY_BELOW || queryWords.none { Fuzzy.allowed(it.length) > 0 }) return ranked
+        // Few or no channels: the names within a few typing mistakes, after them
+        val found = ranked.toHashSet()
+        val close = entries.asSequence()
+            .filter { it.channel !in found }
+            .mapNotNull { entry -> Fuzzy.match(queryWords, entry.nameWords)?.let { it to entry.channel } }
+            .sortedBy { it.first }
+            .take(limit - ranked.size)
+            .map { it.second }
+            .toList()
+        return ranked + close
     }
+
+    private const val FUZZY_BELOW = 5
 }

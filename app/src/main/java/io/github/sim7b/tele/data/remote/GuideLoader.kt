@@ -21,7 +21,9 @@ import java.security.MessageDigest
 class SourceChannels(
     val channels: List<Channel>,
     val guideUrls: List<String>,
-    val userName: String? = null
+    val userName: String? = null,
+    // Xtream: the end of the subscription and its connections
+    val subscription: io.github.sim7b.tele.data.model.Subscription? = null
 )
 
 /**

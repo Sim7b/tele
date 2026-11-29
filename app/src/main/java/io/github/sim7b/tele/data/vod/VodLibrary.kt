@@ -115,6 +115,16 @@ object VodLibrary {
     private fun score(entry: VodEntry): Int =
         (if (entry.posterUrl != null) 4 else 0) + (if (entry.plot != null) 2 else 0) + (if (entry.genres.isNotEmpty()) 1 else 0)
 
+    /**
+     * [sources] (catalogs) with the very entries of [titles] where they are equal: a library read from the device
+     * and the catalogs read apart otherwise keep two copies of every entry.
+     */
+    fun shareEntries(titles: List<VodTitle>, sources: List<List<VodEntry>>): List<List<VodEntry>> {
+        val same = HashMap<VodEntry, VodEntry>(titles.sumOf { it.entries.size } * 4 / 3 + 1)
+        titles.forEach { title -> title.entries.forEach { same.putIfAbsent(it, it) } }
+        return sources.map { source -> source.map { same[it] ?: it } }
+    }
+
     /** Genres of the library, most frequent first. */
     fun topGenres(titles: List<VodTitle>, limit: Int): List<String> =
         titles.flatMap { it.genres }
@@ -142,6 +152,7 @@ object VodLibrary {
             ?.map { it.trim().replaceFirstChar { c -> c.titlecase() } }
             ?.filter { it.isNotEmpty() && it.length <= 40 }
             ?.distinct()
+            ?.let(VodShared::list)
             .orEmpty()
 
     /** Titles of [kind] whose TMDB id is in [ids], in the order of [ids], [exclude] (a title key) left out. */

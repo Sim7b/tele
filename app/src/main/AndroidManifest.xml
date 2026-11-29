@@ -31,10 +31,13 @@
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
         </intent>
+        <!-- VLC, when installed, plays the streams the player of the app cannot -->
+        <package android:name="org.videolan.vlc" />
     </queries>
 
     <application
         android:name=".TeleApplication"
+        android:largeHeap="true"
         android:allowBackup="false"
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"

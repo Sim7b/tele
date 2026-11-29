@@ -107,3 +107,64 @@ fun TraktLinkDialog(app: TraktApp, onLinked: (TraktSession) -> Unit, onDismiss: 
         MenuRow(label = stringResource(R.string.transfer_close), onClick = onDismiss, modifier = Modifier.focusRequester(closeFocus))
     }
 }
+
+/** Linking of the Simkl account: a PIN to type on simkl.com/pin (the QR code opens it), polled until typed or expired. */
+@Composable
+fun SimklLinkDialog(clientId: String, onLinked: (String) -> Unit, onDismiss: () -> Unit) {
+    var pin by remember { mutableStateOf<io.github.sim7b.tele.data.simkl.SimklPin?>(null) }
+    var linked by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val closeFocus = remember { FocusRequester() }
+    val currentLinked by rememberUpdatedState(onLinked)
+    val failed = stringResource(R.string.trakt_error)
+    val expired = stringResource(R.string.trakt_expired)
+
+    LaunchedEffect(Unit) {
+        closeFocus.requestFocusWithRetry()
+        try {
+            val code = io.github.sim7b.tele.data.simkl.Simkl.pin(clientId)
+            pin = code
+            while (System.currentTimeMillis() < code.expiresAt) {
+                delay(code.intervalSeconds * 1000L)
+                val poll = io.github.sim7b.tele.data.simkl.Simkl.poll(clientId, code)
+                if (poll is io.github.sim7b.tele.data.simkl.Simkl.Poll.Linked) {
+                    currentLinked(poll.token)
+                    linked = true
+                    return@LaunchedEffect
+                }
+                if (poll == io.github.sim7b.tele.data.simkl.Simkl.Poll.Expired) break
+            }
+            error = expired
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = failed
+        }
+    }
+
+    TransferDialogFrame(title = stringResource(R.string.settings_simkl_account), onDismiss = onDismiss) {
+        val current = pin
+        when {
+            linked -> Text(text = stringResource(R.string.trakt_linked), fontSize = 15.sp, color = AccentCyan)
+            current != null && error == null -> {
+                Text(text = stringResource(R.string.trakt_instructions, current.verificationUrl), fontSize = 14.sp, color = TextSecondary)
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    QrCode(text = current.verificationUrl, size = 120.dp)
+                    Spacer(modifier = Modifier.width(24.dp))
+                    Text(text = current.userCode, fontSize = 40.sp, fontWeight = FontWeight.Light, letterSpacing = 4.sp, color = TextPrimary)
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(color = TextSecondary, strokeWidth = 1.5.dp, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(text = stringResource(R.string.trakt_waiting), fontSize = 13.sp, color = TextSecondary)
+                }
+            }
+            error == null -> CircularProgressIndicator(color = TextSecondary, strokeWidth = 1.5.dp, modifier = Modifier.size(16.dp))
+        }
+        error?.let { Text(text = it, fontSize = 13.sp, color = LiveRed.copy(alpha = 0.9f)) }
+        Spacer(modifier = Modifier.height(16.dp))
+        MenuRow(label = stringResource(R.string.transfer_close), onClick = onDismiss, modifier = Modifier.focusRequester(closeFocus))
+    }
+}

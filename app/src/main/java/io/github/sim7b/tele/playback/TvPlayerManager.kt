@@ -795,11 +795,18 @@ class TvPlayerManager(private val context: Context, castEnabled: Boolean = false
         playStream(url, customUserAgent, auths)
         val player = getPlayer()
         previewing = true
-        player.volume = 0f
+        player.volume = if (previewSound) 1f else 0f
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setMaxVideoSize(PREVIEW_MAX_WIDTH, PREVIEW_MAX_HEIGHT)
             .build()
     }
+
+    /** The preview of the home and the guide plays with its sound (setting), else muted. */
+    var previewSound = false
+        set(value) {
+            field = value
+            if (previewing) exoPlayer?.volume = if (value) 1f else 0f
+        }
 
     /** True while the muted home preview plays (it holds a provider connection). */
     val isPreviewing: Boolean get() = previewing

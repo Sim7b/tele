@@ -7,12 +7,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.BufferedInputStream
-import java.io.ByteArrayOutputStream
-import java.io.InputStream
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
-import java.net.URLDecoder
 import java.security.SecureRandom
 import java.util.Base64
 
@@ -72,24 +69,13 @@ class KeyEntryServer(private val page: KeyEntryPage, private val onKey: (String)
     private fun serve(socket: Socket) {
         try {
             socket.soTimeout = READ_TIMEOUT_MS
-            val request = readRequest(BufferedInputStream(socket.getInputStream())) ?: return
-            val reply = respond(request.method, request.path, request.body)
+            val request = MiniHttp.read(BufferedInputStream(socket.getInputStream()), MAX_HEAD_BYTES, MAX_BODY_BYTES) ?: return
+            val reply = respond(request.method, request.target, request.body)
             if (reply.key != null && !received) {
                 received = true
                 onKey(reply.key)
             }
-            val bytes = reply.html.toByteArray()
-            socket.getOutputStream().apply {
-                write(
-                    ("HTTP/1.1 ${reply.status} ${if (reply.status == 200) "OK" else "Not Found"}\r\n" +
-                        "Content-Type: text/html; charset=utf-8\r\n" +
-                        "Content-Length: ${bytes.size}\r\n" +
-                        "Cache-Control: no-store\r\n" +
-                        "Connection: close\r\n\r\n").toByteArray()
-                )
-                write(bytes)
-                flush()
-            }
+            MiniHttp.write(socket.getOutputStream(), MiniHttp.Response.html(reply.html, reply.status))
         } catch (e: Exception) {
             // Slow or broken client: dropped
             Log.w(TAG, "Key entry request dropped: ${e.javaClass.simpleName}")
@@ -137,41 +123,6 @@ class KeyEntryServer(private val page: KeyEntryPage, private val onKey: (String)
         </style></head><body><h1>${escape(page.title)}</h1>$content</body></html>
     """.trimIndent()
 
-    private class Request(val method: String, val path: String, val body: String)
-
-    /** Request line, headers and a small form body; null when malformed or too large. */
-    private fun readRequest(input: InputStream): Request? {
-        val head = readHead(input) ?: return null
-        val lines = head.split("\r\n")
-        val parts = lines.first().split(' ')
-        if (parts.size < 2) return null
-        val length = lines.drop(1).firstOrNull { it.startsWith("content-length:", ignoreCase = true) }
-            ?.substringAfter(':')?.trim()?.toIntOrNull() ?: 0
-        if (length !in 0..MAX_BODY_BYTES) return null
-        val body = ByteArray(length)
-        var read = 0
-        while (read < length) {
-            val count = input.read(body, read, length - read)
-            if (count < 0) return null
-            read += count
-        }
-        return Request(parts[0], parts[1], String(body))
-    }
-
-    private fun readHead(input: InputStream): String? {
-        val bytes = ByteArrayOutputStream()
-        var matched = 0
-        val end = "\r\n\r\n"
-        while (bytes.size() < MAX_HEAD_BYTES) {
-            val value = input.read()
-            if (value < 0) return null
-            bytes.write(value)
-            matched = if (value.toChar() == end[matched]) matched + 1 else if (value.toChar() == '\r') 1 else 0
-            if (matched == end.length) return bytes.toString(Charsets.ISO_8859_1.name()).trimEnd()
-        }
-        return null
-    }
-
     companion object {
         private const val TAG = "KeyEntry"
         private const val TOKEN_BYTES = 16
@@ -184,18 +135,8 @@ class KeyEntryServer(private val page: KeyEntryPage, private val onKey: (String)
         /** API keys: letters, digits and . _ - (TMDB, OpenSubtitles). */
         fun isValidKey(key: String): Boolean = KEY.matches(key)
 
-        internal fun parseForm(body: String): Map<String, String> =
-            body.split('&').mapNotNull { pair ->
-                val name = pair.substringBefore('=', "")
-                if (name.isEmpty()) return@mapNotNull null
-                try {
-                    URLDecoder.decode(name, "UTF-8") to URLDecoder.decode(pair.substringAfter('='), "UTF-8")
-                } catch (e: IllegalArgumentException) {
-                    null
-                }
-            }.toMap()
+        internal fun parseForm(body: String): Map<String, String> = MiniHttp.parseForm(body)
 
-        internal fun escape(text: String): String = text
-            .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
+        internal fun escape(text: String): String = MiniHttp.escape(text)
     }
 }

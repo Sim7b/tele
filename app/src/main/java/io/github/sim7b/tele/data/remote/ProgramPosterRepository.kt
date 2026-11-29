@@ -145,19 +145,46 @@ object ProgramPosterRepository {
      * text), from TMDB: by its id when known ([tmdbId], [movie]), else by its name. Null without a TMDB key or logo.
      */
     suspend fun getTitleLogoUrl(rawTitle: String, tmdbId: String? = null, movie: Boolean? = null): String? = withContext(Dispatchers.IO) {
-        val key = tmdbKey?.takeIf { it.isNotBlank() && !io.github.sim7b.tele.data.model.UltraLight.active } ?: return@withContext null
+        if (io.github.sim7b.tele.data.model.UltraLight.active) return@withContext null
+        val key = tmdbKey?.takeIf { it.isNotBlank() }
+        if (key == null && !Fanart.available) return@withContext null
         val known = tmdbId?.toLongOrNull()?.takeIf { movie != null }?.let { TmdbMatch(if (movie == true) "movie" else "tv", it, null) }
         val match = known ?: tmdbMatch(rawTitle) ?: return@withContext null
         val cacheKey = "${match.type}:${match.id}"
         synchronized(logoCache) { logoCache[cacheKey] }?.let { return@withContext it.ifBlank { null } }
         val language = java.util.Locale.getDefault().language
-        val url = "https://api.themoviedb.org/3/${match.type}/${match.id}/images".toHttpUrl().newBuilder()
-            .addQueryParameter("api_key", key)
-            .addQueryParameter("include_image_language", "$language,en,null")
-            .build()
-        val found = getJson(url)?.let { tmdbLogo(it, language) } ?: return@withContext null
+        suspend fun fromTmdb(): String? {
+            key ?: return null
+            val url = "https://api.themoviedb.org/3/${match.type}/${match.id}/images".toHttpUrl().newBuilder()
+                .addQueryParameter("api_key", key)
+                .addQueryParameter("include_image_language", "$language,en,null")
+                .build()
+            return getJson(url)?.let { tmdbLogo(it, language) }
+        }
+        suspend fun fromFanart(): String? =
+            if (!Fanart.available) null else Fanart.artwork(match.id.toString(), match.type == "movie", language) { tvdbId(it) }?.logo
+        // The provider chosen first in the settings, the other one when it has no logo
+        val found = if (Fanart.priority == ArtworkPriority.FANART_FIRST) {
+            fromFanart() ?: fromTmdb()?.ifBlank { null }
+        } else {
+            fromTmdb()?.ifBlank { null } ?: fromFanart()
+        } ?: return@withContext null
         synchronized(logoCache) { logoCache[cacheKey] = found }
         found
+    }
+
+    /** The HD backdrop of a title from Fanart.tv when it comes first in the settings; null otherwise or without one. */
+    suspend fun getFanartBackdrop(tmdbId: String?, movie: Boolean): String? {
+        if (io.github.sim7b.tele.data.model.UltraLight.active || Fanart.priority != ArtworkPriority.FANART_FIRST || !Fanart.available) return null
+        val id = tmdbId?.takeIf { it.isNotBlank() } ?: return null
+        return Fanart.artwork(id, movie, java.util.Locale.getDefault().language) { tvdbId(it) }?.backdrop
+    }
+
+    /** The TVDB id of the TMDB series [tmdbId] (Fanart.tv knows the series by it), with the TMDB key of the TV. */
+    private fun tvdbId(tmdbId: String): String? {
+        val key = tmdbKey?.takeIf { it.isNotBlank() } ?: return null
+        val url = "https://api.themoviedb.org/3/tv/$tmdbId/external_ids".toHttpUrl().newBuilder().addQueryParameter("api_key", key).build()
+        return getJson(url)?.optLong("tvdb_id", 0)?.takeIf { it > 0 }?.toString()
     }
 
     /** The movie or series of that name on TMDB (with a TMDB key), remembered, missing ones too. */

@@ -35,6 +35,8 @@ no admin key needed:
 - **Sport**: the calendars, scores and standings of the competitions the TVs follow (Ligue 1, Premier League, Top 14,
   F1, NBA…), read by this server from ESPN (no key) and TheSportsDB (Pro D2, MotoGP, Betclic Élite, Starligue; free key,
   or yours on the Télé page) and kept 15 minutes (2 during a match) for every TV.
+- **Fanart.tv**: official logos and HD backdrops of the movies and series for the TVs, with a Fanart.tv key saved on
+  the Télé page (it never leaves the server; series through their TVDB id, given by the TMDB key), kept a week.
 - **Channel start time**: the Télé page shows how long the channels took to start in the last 24 hours (median and
   90th percentile), split into the provider's answer and the time Dispatcharr fills its buffer (by stream profile),
   the slowest channels, and advice (a DNS lookup that times out, a slow provider, an ffmpeg profile). Read every 15

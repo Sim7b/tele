@@ -59,6 +59,16 @@ object Device {
         isLowEnd = io.github.sim7b.tele.data.model.UltraLight.isLowEnd(
             memory.totalMem, activities?.memoryClass ?: 0, activities?.isLowRamDevice == true
         )
+        // What the app keeps in memory follows the heap Android gives it here (the large heap included)
+        io.github.sim7b.tele.data.model.MemoryBudget.current =
+            io.github.sim7b.tele.data.model.MemoryBudget.of(Runtime.getRuntime().maxMemory(), activities?.isLowRamDevice == true)
+        // One line to read the memory of a device in its logs
+        android.util.Log.i(
+            "Device",
+            io.github.sim7b.tele.data.model.MemoryBudget.current.describe(
+                Runtime.getRuntime().maxMemory(), memory.totalMem, activities?.isLowRamDevice == true, isLowEnd
+            )
+        )
     }
 
     private fun isTelevision(context: Context): Boolean =

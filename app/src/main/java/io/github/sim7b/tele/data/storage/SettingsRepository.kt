@@ -19,6 +19,7 @@ import io.github.sim7b.tele.data.model.Channel
 import io.github.sim7b.tele.data.model.ChannelList
 import io.github.sim7b.tele.data.model.ChannelLists
 import io.github.sim7b.tele.data.model.PreviewDelay
+import io.github.sim7b.tele.data.model.StartScreen
 import io.github.sim7b.tele.data.model.HomeLayout
 import io.github.sim7b.tele.data.sport.SportEvents
 import io.github.sim7b.tele.data.trakt.TraktApp
@@ -180,6 +181,11 @@ class SettingsRepository(context: Context) {
     val qualityPreference: StateFlow<QualityPreference> = _qualityPreference.asStateFlow()
 
     // Muted preview of the channel focused on the home screen, after this delay
+    private val _startScreen = MutableStateFlow(StartScreen.HOME)
+    val startScreen: StateFlow<StartScreen> = _startScreen.asStateFlow()
+    private val _lastSection = MutableStateFlow<StartScreen?>(null)
+    val lastSection: StateFlow<StartScreen?> = _lastSection.asStateFlow()
+
     private val _previewDelay = MutableStateFlow(PreviewDelay.DEFAULT)
     val previewDelay: StateFlow<PreviewDelay> = _previewDelay.asStateFlow()
 
@@ -210,6 +216,21 @@ class SettingsRepository(context: Context) {
     // Live TV kept on the device to pause it and go back in it
     private val _timeshift = MutableStateFlow(true)
     val timeshift: StateFlow<Boolean> = _timeshift.asStateFlow()
+    // A stream the player cannot play opened in VLC by itself (when installed); off: on request only
+    // DNS of the requests (see AppDns), and the https address of a custom DNS over HTTPS service
+    private val _dnsChoice = MutableStateFlow(io.github.sim7b.tele.data.remote.DnsChoice.SYSTEM)
+    val dnsChoice: StateFlow<io.github.sim7b.tele.data.remote.DnsChoice> = _dnsChoice.asStateFlow()
+    private val _dnsCustomUrl = MutableStateFlow("")
+    val dnsCustomUrl: StateFlow<String> = _dnsCustomUrl.asStateFlow()
+    // Fanart.tv: the key of the TV (encrypted), and which provider of logos and backdrops comes first
+    private val _fanartKey = MutableStateFlow("")
+    val fanartKey: StateFlow<String> = _fanartKey.asStateFlow()
+    private val _artworkPriority = MutableStateFlow(io.github.sim7b.tele.data.remote.ArtworkPriority.TMDB_FIRST)
+    val artworkPriority: StateFlow<io.github.sim7b.tele.data.remote.ArtworkPriority> = _artworkPriority.asStateFlow()
+    private val _previewSound = MutableStateFlow(false)
+    val previewSound: StateFlow<Boolean> = _previewSound.asStateFlow()
+    private val _vlcFallback = MutableStateFlow(false)
+    val vlcFallback: StateFlow<Boolean> = _vlcFallback.asStateFlow()
     // Multichannel sound (Dolby, Atmos) sent as it is to the amplifier, or decoded by the device
     // Look of the subtitles in every player
     private val _subtitleAppearance = MutableStateFlow(SubtitleAppearance())
@@ -228,6 +249,11 @@ class SettingsRepository(context: Context) {
     val traktApp: StateFlow<TraktApp> = _traktApp.asStateFlow()
     private val _traktSession = MutableStateFlow<TraktSession?>(null)
     val traktSession: StateFlow<TraktSession?> = _traktSession.asStateFlow()
+    // Simkl: the client ID of the user's application (simkl.com), then the access to the account (both encrypted)
+    private val _simklClientId = MutableStateFlow("")
+    val simklClientId: StateFlow<String> = _simklClientId.asStateFlow()
+    private val _simklToken = MutableStateFlow<String?>(null)
+    val simklToken: StateFlow<String?> = _simklToken.asStateFlow()
     // Teams and competitions followed: their programs in the guide (home row, guide category)
     private val _followedSport = MutableStateFlow<List<String>>(emptyList())
     val followedSport: StateFlow<List<String>> = _followedSport.asStateFlow()
@@ -307,6 +333,12 @@ class SettingsRepository(context: Context) {
         _ultraLight.value = io.github.sim7b.tele.data.model.UltraLightMode.of(prefs.getString(KEY_ULTRA_LIGHT, null))
         _audioLeveling.value = AudioLeveling.entries.firstOrNull { it.name == prefs.getString(KEY_AUDIO_LEVELING, null) } ?: AudioLeveling.OFF
         _timeshift.value = prefs.getBoolean(KEY_TIMESHIFT, true)
+        _vlcFallback.value = prefs.getBoolean(KEY_VLC_FALLBACK, false)
+        _previewSound.value = prefs.getBoolean(KEY_PREVIEW_SOUND, false)
+        _dnsChoice.value = io.github.sim7b.tele.data.remote.DnsChoice.entries.firstOrNull { it.name == prefs.getString(KEY_DNS, null) }
+            ?: io.github.sim7b.tele.data.remote.DnsChoice.SYSTEM
+        _dnsCustomUrl.value = prefs.getString(KEY_DNS_URL, null).orEmpty()
+        io.github.sim7b.tele.data.remote.AppDns.use(_dnsChoice.value, _dnsCustomUrl.value)
         _audioPassthrough.value = prefs.getBoolean(KEY_AUDIO_PASSTHROUGH, true)
         _bufferSize.value = BufferSize.of(prefs.getString(KEY_BUFFER_SIZE, null))
         _subtitleAppearance.value = SubtitleAppearance.fromJson(prefs.getString(KEY_SUBTITLE_APPEARANCE, null))
@@ -320,6 +352,10 @@ class SettingsRepository(context: Context) {
         _followedSport.value = SportEvents.clean(prefs.getString(KEY_FOLLOWED_SPORT, null).orEmpty())
         readSecretJson(KEY_TRAKT_APP)?.let { _traktApp.value = TraktApp(it.optString("id"), it.optString("secret")) }
         _traktSession.value = readSecretJson(KEY_TRAKT_SESSION)?.let { TraktSession.fromJson(it) }
+        readSecretJson(KEY_SIMKL)?.let { simkl ->
+            _simklClientId.value = simkl.optString("id")
+            _simklToken.value = simkl.optString("token").takeIf { it.isNotBlank() }
+        }
         _vodSelections.value = VodCategories.fromJson(prefs.getString(KEY_VOD_SELECTIONS, null))
         _vodDisplay.value = prefs.getString(KEY_VOD_DISPLAY, null)?.let { saved ->
             try {
@@ -336,6 +372,18 @@ class SettingsRepository(context: Context) {
                 null
             }
         }.orEmpty()
+        _fanartKey.value = prefs.getString(KEY_FANART_KEY, null)?.let { stored ->
+            try {
+                secrets.decrypt(stored)
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to read the Fanart.tv key: ${e.javaClass.simpleName}")
+                null
+            }
+        }.orEmpty()
+        _artworkPriority.value = io.github.sim7b.tele.data.remote.ArtworkPriority.entries.firstOrNull { it.name == prefs.getString(KEY_ARTWORK_PRIORITY, null) }
+            ?: io.github.sim7b.tele.data.remote.ArtworkPriority.TMDB_FIRST
+        io.github.sim7b.tele.data.remote.Fanart.personalKey = _fanartKey.value.ifBlank { null }
+        io.github.sim7b.tele.data.remote.Fanart.priority = _artworkPriority.value
         _openSubtitlesKey.value = prefs.getString(KEY_OPENSUBTITLES_KEY, null)?.let { stored ->
             try {
                 secrets.decrypt(stored)
@@ -349,6 +397,8 @@ class SettingsRepository(context: Context) {
             _subtitleLanguages.value = languageList(saved)
         }
         // Previous versions: preview on (after 2 s) or off
+        _startScreen.value = StartScreen.fromName(prefs.getString(KEY_START_SCREEN, null)) ?: StartScreen.HOME
+        _lastSection.value = StartScreen.fromName(prefs.getString(KEY_LAST_SECTION, null))
         _previewDelay.value = PreviewDelay.fromName(prefs.getString(KEY_PREVIEW_DELAY, null))
             ?: if (prefs.getBoolean(KEY_CHANNEL_PREVIEW, true)) PreviewDelay.DEFAULT else PreviewDelay.OFF
         _pictureFormat.value = PictureFormat.entries.firstOrNull { it.name == prefs.getString(KEY_PICTURE_FORMAT, null) }
@@ -476,6 +526,28 @@ class SettingsRepository(context: Context) {
         _audioLanguage.value = language
     }
 
+    /** Phones paired for the remote (hashes of their secrets only, see RemotePairing). */
+    fun remotePhones(): String? = prefs.getString(KEY_REMOTE_PHONES, null)
+
+    fun saveRemotePhones(json: String) = prefs.edit().putString(KEY_REMOTE_PHONES, json).apply()
+
+    /** Port the remote of the phones was last served at (kept: the paired phones come back to it). */
+    fun remotePort(): Int = prefs.getInt(KEY_REMOTE_PORT, 0)
+
+    fun saveRemotePort(port: Int) = prefs.edit().putInt(KEY_REMOTE_PORT, port).apply()
+
+    fun setStartScreen(screen: StartScreen) {
+        prefs.edit().putString(KEY_START_SCREEN, screen.name).apply()
+        _startScreen.value = screen
+    }
+
+    /** The section shown (home, guide, movies, series), for [StartScreen.LAST_SECTION]. */
+    fun setLastSection(section: StartScreen) {
+        if (_lastSection.value == section) return
+        prefs.edit().putString(KEY_LAST_SECTION, section.name).apply()
+        _lastSection.value = section
+    }
+
     fun setPreviewDelay(delay: PreviewDelay) {
         prefs.edit().putString(KEY_PREVIEW_DELAY, delay.name).remove(KEY_CHANNEL_PREVIEW).apply()
         _previewDelay.value = delay
@@ -543,6 +615,26 @@ class SettingsRepository(context: Context) {
         _audioPassthrough.value = enabled
     }
 
+    fun setDns(choice: io.github.sim7b.tele.data.remote.DnsChoice, customUrl: String = _dnsCustomUrl.value) {
+        val url = io.github.sim7b.tele.data.remote.AppDns.validCustomUrl(customUrl).orEmpty()
+        // A custom service without a valid address: the system
+        val chosen = if (choice == io.github.sim7b.tele.data.remote.DnsChoice.CUSTOM && url.isEmpty()) io.github.sim7b.tele.data.remote.DnsChoice.SYSTEM else choice
+        prefs.edit { putString(KEY_DNS, chosen.name).putString(KEY_DNS_URL, url) }
+        _dnsChoice.value = chosen
+        _dnsCustomUrl.value = url
+        io.github.sim7b.tele.data.remote.AppDns.use(chosen, url)
+    }
+
+    fun setPreviewSound(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_PREVIEW_SOUND, enabled) }
+        _previewSound.value = enabled
+    }
+
+    fun setVlcFallback(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_VLC_FALLBACK, enabled) }
+        _vlcFallback.value = enabled
+    }
+
     fun setTimeshift(enabled: Boolean) {
         prefs.edit { putBoolean(KEY_TIMESHIFT, enabled) }
         _timeshift.value = enabled
@@ -563,6 +655,25 @@ class SettingsRepository(context: Context) {
         prefs.edit { putString(KEY_HOME_LAYOUT, layout.toJson().toString()) }
         _homeLayout.value = layout
     }
+
+    /** Simkl client ID; another one unlinks the account. */
+    fun setSimklClientId(clientId: String) {
+        val id = clientId.trim()
+        if (id == _simklClientId.value) return
+        _simklClientId.value = id
+        _simklToken.value = null
+        saveSimkl()
+    }
+
+    fun setSimklToken(token: String?) {
+        _simklToken.value = token
+        saveSimkl()
+    }
+
+    private fun saveSimkl() = writeSecretJson(
+        KEY_SIMKL,
+        JSONObject().put("id", _simklClientId.value).put("token", _simklToken.value.orEmpty()).takeIf { _simklClientId.value.isNotEmpty() }
+    )
 
     /** Trakt client id or secret (null: unchanged); a new application unlinks the account. */
     fun setTraktApp(clientId: String? = null, clientSecret: String? = null) {
@@ -617,6 +728,21 @@ class SettingsRepository(context: Context) {
     }
 
     /** OpenSubtitles API key, encrypted like the TMDB key (blank: removed). */
+    fun setFanartKey(key: String) {
+        val trimmed = key.trim()
+        prefs.edit().apply {
+            if (trimmed.isEmpty()) remove(KEY_FANART_KEY) else putString(KEY_FANART_KEY, secrets.encrypt(trimmed))
+        }.apply()
+        _fanartKey.value = trimmed
+        io.github.sim7b.tele.data.remote.Fanart.personalKey = trimmed.ifBlank { null }
+    }
+
+    fun setArtworkPriority(priority: io.github.sim7b.tele.data.remote.ArtworkPriority) {
+        prefs.edit { putString(KEY_ARTWORK_PRIORITY, priority.name) }
+        _artworkPriority.value = priority
+        io.github.sim7b.tele.data.remote.Fanart.priority = priority
+    }
+
     fun setOpenSubtitlesKey(key: String) {
         val trimmed = key.trim()
         prefs.edit().apply {
@@ -952,6 +1078,10 @@ class SettingsRepository(context: Context) {
         put("ultraLight", _ultraLight.value.name)
         put("audioLeveling", _audioLeveling.value.name)
         put("timeshift", _timeshift.value)
+        put("vlcFallback", _vlcFallback.value)
+        put("previewSound", _previewSound.value)
+        put("dns", _dnsChoice.value.name)
+        put("dnsUrl", _dnsCustomUrl.value)
         put("audioPassthrough", _audioPassthrough.value)
         put("bufferSize", _bufferSize.value.name)
         put("subtitleAppearance", _subtitleAppearance.value.toJson())
@@ -962,6 +1092,8 @@ class SettingsRepository(context: Context) {
         put("vodDisplay", _vodDisplay.value.toJson())
         _tmdbKey.value.takeIf { it.isNotEmpty() }?.let { put("tmdbKey", it) }
         _openSubtitlesKey.value.takeIf { it.isNotEmpty() }?.let { put("openSubtitlesKey", it) }
+        _fanartKey.value.takeIf { it.isNotEmpty() }?.let { put("fanartKey", it) }
+        put("artworkPriority", _artworkPriority.value.name)
         put("subtitleLanguages", _subtitleLanguages.value.joinToString(","))
         put("selectedStreams", JSONObject().apply {
             _selectedStreams.value.forEach { (channelId, stream) ->
@@ -1023,6 +1155,9 @@ class SettingsRepository(context: Context) {
         if (json.has("ultraLight")) setUltraLight(io.github.sim7b.tele.data.model.UltraLightMode.of(json.optString("ultraLight")))
         AudioLeveling.entries.firstOrNull { it.name == json.optString("audioLeveling") }?.let { setAudioLeveling(it) }
         if (json.has("timeshift")) setTimeshift(json.optBoolean("timeshift", true))
+        if (json.has("vlcFallback")) setVlcFallback(json.optBoolean("vlcFallback", false))
+        if (json.has("previewSound")) setPreviewSound(json.optBoolean("previewSound", false))
+        io.github.sim7b.tele.data.remote.DnsChoice.entries.firstOrNull { it.name == json.optString("dns") }?.let { setDns(it, json.optString("dnsUrl")) }
         if (json.has("audioPassthrough")) setAudioPassthrough(json.optBoolean("audioPassthrough", true))
         if (json.has("bufferSize")) setBufferSize(BufferSize.of(json.optString("bufferSize")))
         if (json.has("subtitleAppearance")) setSubtitleAppearance(SubtitleAppearance.fromJson(json.optString("subtitleAppearance")))
@@ -1032,6 +1167,8 @@ class SettingsRepository(context: Context) {
         json.optJSONObject("vodDisplay")?.let { setVodDisplay(VodDisplay.fromJson(it)) }
         json.optStringOrNull("tmdbKey")?.let { setTmdbKey(it) }
         json.optStringOrNull("openSubtitlesKey")?.let { setOpenSubtitlesKey(it) }
+        json.optStringOrNull("fanartKey")?.let { setFanartKey(it) }
+        io.github.sim7b.tele.data.remote.ArtworkPriority.entries.firstOrNull { it.name == json.optString("artworkPriority") }?.let { setArtworkPriority(it) }
         // Empty: every language, sent as such
         if (json.has("subtitleLanguages")) setSubtitleLanguages(json.optString("subtitleLanguages").split(','))
         json.optJSONObject("selectedStreams")?.let { streams ->
@@ -1092,12 +1229,20 @@ class SettingsRepository(context: Context) {
         private const val KEY_GUIDE_SEEN = "guide_seen"
         private const val KEY_CHANNEL_PREVIEW = "home_channel_preview"
         private const val KEY_PREVIEW_DELAY = "home_preview_delay"
+        private const val KEY_START_SCREEN = "start_screen"
+        private const val KEY_REMOTE_PHONES = "remote_phones"
+        private const val KEY_REMOTE_PORT = "remote_port"
+        private const val KEY_LAST_SECTION = "last_section"
         private const val KEY_VOD_ENABLED = "vod_enabled"
         private const val KEY_MATCH_FRAME_RATE = "match_frame_rate"
         private const val KEY_SPORT_ALERTS = "sport_alerts"
         private const val KEY_ULTRA_LIGHT = "ultra_light"
         private const val KEY_AUDIO_LEVELING = "audio_leveling"
         private const val KEY_TIMESHIFT = "timeshift"
+        private const val KEY_VLC_FALLBACK = "vlc_fallback"
+        private const val KEY_PREVIEW_SOUND = "preview_sound"
+        private const val KEY_DNS = "dns_choice"
+        private const val KEY_DNS_URL = "dns_custom_url"
         private const val KEY_AUDIO_PASSTHROUGH = "audio_passthrough"
         private const val KEY_HOME_LAYOUT = "home_layout"
         private const val KEY_BUFFER_SIZE = "buffer_size"
@@ -1106,6 +1251,7 @@ class SettingsRepository(context: Context) {
         private const val KEY_FOLLOWED_SPORT = "followed_sport"
         private const val KEY_TRAKT_APP = "trakt_app"
         private const val KEY_TRAKT_SESSION = "trakt_session"
+        private const val KEY_SIMKL = "simkl"
         private const val KEY_VOD_DISPLAY = "vod_display"
         private const val KEY_VOD_SELECTIONS = "vod_selections"
         private const val KEY_VOD_GROUPS_PREFIX = "vod_groups_"
@@ -1114,6 +1260,8 @@ class SettingsRepository(context: Context) {
         private const val VOD_INDEX_FILE = "vod_tmdb_index.jsonl"
         private const val KEY_TMDB_KEY = "vod_tmdb_key"
         private const val KEY_OPENSUBTITLES_KEY = "opensubtitles_key"
+        private const val KEY_FANART_KEY = "fanart_key"
+        private const val KEY_ARTWORK_PRIORITY = "artwork_priority"
         private const val KEY_SUBTITLE_LANGUAGES = "subtitle_languages"
         private const val KEY_PICTURE_FORMAT = "picture_format"
         private const val KEY_AUDIO_LANGUAGE = "audio_language"

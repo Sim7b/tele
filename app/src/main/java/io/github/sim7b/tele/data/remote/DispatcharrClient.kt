@@ -932,6 +932,18 @@ class DispatcharrClient(
         getObject("$baseUrl${TeleApi.VOD_RELATED_PATH}?kind=$kind&tmdb_id=$tmdbId", quick = true)?.let { TeleApi.relatedIds(it) }
     }
 
+    /** Logo and HD backdrop of a title from Fanart.tv, asked of the plugin (its key); null without it. */
+    suspend fun getArtwork(kind: String, tmdbId: String, language: String): TitleArtwork? = withContext(Dispatchers.IO) {
+        if (baseUrl.isBlank() || "fanart" !in teleApi()) return@withContext null
+        val url = "$baseUrl${TeleApi.VOD_ARTWORK_PATH}".toHttpUrlOrNull()?.newBuilder()
+            ?.addQueryParameter("kind", kind)?.addQueryParameter("tmdb", tmdbId)?.addQueryParameter("lang", language)?.build()
+            ?: return@withContext null
+        Fanart.parseServer(getObject(url.toString(), quick = true))
+    }
+
+    /** Whether the plugin serves Fanart.tv artwork ([getArtwork]). */
+    suspend fun hasFanart(): Boolean = baseUrl.isNotBlank() && "fanart" in teleApi()
+
     /** Whether the plugin serves the VOD catalog ready for Télé ([forEachCatalogItem]). */
     suspend fun hasVodCatalog(): Boolean = baseUrl.isNotBlank() && "vod_catalog" in teleApi()
 
