@@ -126,7 +126,7 @@ dependencies {
         exclude(group = "androidx.compose.material3")
     }
     // Device picker and Chromecast dialogs (AppCompat dialogs), at the versions media3-cast was built with
-    implementation("androidx.mediarouter:mediarouter:1.8.1")
+    implementation("androidx.mediarouter:mediarouter:1.9.0")
     // "Play next" row of the Android TV home (movies and series started)
     implementation("androidx.tvprovider:tvprovider:1.1.0")
     implementation("androidx.appcompat:appcompat:1.8.0")
