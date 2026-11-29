@@ -14,14 +14,30 @@ import java.util.Locale
  * productions: the series of their TMDB [networkIds] (the first one gives the logo, a wordmark on a transparent
  * background) and the movies of their studios, found on TMDB by their [studios] names.
  */
-enum class StreamingPlatform(val tmdbId: Int, val label: String, val networkIds: List<Int>, val studios: List<String>) {
-    NETFLIX(8, "Netflix", listOf(213), listOf("Netflix")),
-    PRIME_VIDEO(119, "Prime Video", listOf(1024), listOf("Amazon MGM Studios", "Amazon Studios")),
-    DISNEY_PLUS(337, "Disney+", listOf(2739), listOf("Disney+")),
-    APPLE_TV_PLUS(350, "Apple TV+", listOf(2552), listOf("Apple Original Films", "Apple Studios")),
-    CANAL_PLUS(381, "Canal+", listOf(285), listOf("Canal+", "Studiocanal")),
-    MAX(1899, "Max", listOf(3186, 49), listOf("HBO Max", "HBO Films")),
-    PARAMOUNT_PLUS(531, "Paramount+", listOf(4330), listOf("Paramount+"));
+enum class StreamingPlatform(
+    val tmdbId: Int,
+    val label: String,
+    val networkIds: List<Int>,
+    val studios: List<String>,
+    // Its original productions, by the names TMDB gives their network (series) and studio (movies). Canal+ films are
+    // left out: it co-finances most French films, few of them are its own
+    val seriesBy: List<String> = emptyList(),
+    val moviesBy: List<String> = emptyList()
+) {
+    NETFLIX(8, "Netflix", listOf(213), listOf("Netflix"), listOf("Netflix"), listOf("Netflix", "Netflix Animation", "Netflix Studios")),
+    PRIME_VIDEO(119, "Prime Video", listOf(1024), listOf("Amazon MGM Studios", "Amazon Studios"), listOf("Prime Video", "Amazon", "Amazon Prime Video"), listOf("Amazon Studios", "Amazon MGM Studios")),
+    DISNEY_PLUS(337, "Disney+", listOf(2739), listOf("Disney+"), listOf("Disney+"), listOf("Disney+")),
+    APPLE_TV_PLUS(350, "Apple TV+", listOf(2552), listOf("Apple Original Films", "Apple Studios"), listOf("Apple TV+", "Apple TV"), listOf("Apple Original Films", "Apple Studios")),
+    CANAL_PLUS(381, "Canal+", listOf(285), listOf("Canal+", "Studiocanal"), listOf("Canal+", "Canal+ Séries")),
+    MAX(1899, "Max", listOf(3186, 49), listOf("HBO Max", "HBO Films"), listOf("HBO", "Max", "HBO Max"), listOf("HBO Films", "HBO Max")),
+    PARAMOUNT_PLUS(531, "Paramount+", listOf(4330), listOf("Paramount+"), listOf("Paramount+"), listOf("Paramount+"));
+
+    /** Whether a title made by [studios] (its network first for a series) is one of the originals of this service. */
+    fun madeBy(kind: VodKind, studios: List<Studio>): Boolean {
+        val names = if (kind == VodKind.SERIES) seriesBy else moviesBy
+        if (names.isEmpty() || studios.isEmpty()) return false
+        return studios.any { studio -> names.any { it.equals(studio.name.trim(), ignoreCase = true) } }
+    }
 
     val networkId: Int get() = networkIds.first()
 
@@ -182,6 +198,23 @@ object VodRankings {
                         null
                     }
                     json?.let { logoOf(it) }?.let { platform to it }
+                }
+            }.awaitAll().filterNotNull().toMap()
+        }
+    }
+
+    /** Logos of the studios of the Studios row (their TMDB company), by studio; the ones without are missing. */
+    suspend fun studioLogos(key: String, locale: Locale = Locale.getDefault()): Map<FilmStudio, String> = withContext(Dispatchers.IO) {
+        coroutineScope {
+            FilmStudio.entries.map { studio ->
+                async {
+                    val json = try {
+                        VodMetadata.tmdbGet("company/${studio.companyId}", key, locale.toLanguageTag()) {}
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                        null
+                    }
+                    json?.let { logoOf(it) }?.let { studio to it }
                 }
             }.awaitAll().filterNotNull().toMap()
         }

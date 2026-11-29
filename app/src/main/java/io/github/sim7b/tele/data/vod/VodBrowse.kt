@@ -242,6 +242,19 @@ object VodBrowse {
     // Fewer titles than this for the exact words: the ones within a few typing mistakes are added
     private const val FUZZY_BELOW = 5
 
+    /**
+     * The original productions of [platform] in the library ([kind]), from what TMDB tells of their network or
+     * studio (the index of the TV or the facts of the plugin), the most popular first: no TMDB key needed.
+     */
+    fun originalsOf(titles: List<VodTitle>, platform: StreamingPlatform, kind: VodKind, facts: Map<String, TmdbFacts>, limit: Int = 200): List<VodTitle> =
+        titles.asSequence()
+            .filter { it.kind == kind }
+            .mapNotNull { title -> facts[title.key]?.takeIf { platform.madeBy(kind, it.studios) }?.let { title to it.popularity } }
+            .sortedByDescending { it.second }
+            .take(limit)
+            .map { it.first }
+            .toList()
+
     /** A person found on TMDB and the titles of the library they took part in. */
     data class PersonCredits(val name: String, val photoUrl: String?, val titles: List<VodTitle>)
 

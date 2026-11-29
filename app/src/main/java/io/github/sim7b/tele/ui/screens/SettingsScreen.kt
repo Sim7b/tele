@@ -234,7 +234,7 @@ fun SettingsScreen(
     val traktSession by repository.traktSession.collectAsState()
     var linkingTrakt by remember { mutableStateOf(false) }
     val simklClientId by repository.simklClientId.collectAsState()
-    val simklToken by repository.simklToken.collectAsState()
+    val simklSession by repository.simklSession.collectAsState()
     var linkingSimkl by remember { mutableStateOf(false) }
     val subtitleLanguages by repository.subtitleLanguages.collectAsState()
     val currentBouquet by repository.bouquet.collectAsState()
@@ -842,8 +842,17 @@ fun SettingsScreen(
                                     if (simklClientId.isNotBlank()) item {
                                         SettingRow(
                                             label = stringResource(R.string.settings_simkl_account),
-                                            value = stringResource(if (simklToken != null) R.string.settings_trakt_linked else R.string.settings_trakt_not_linked),
-                                            onClick = { if (simklToken != null) repository.setSimklToken(null) else linkingSimkl = true }
+                                            value = stringResource(if (simklSession != null) R.string.settings_trakt_linked else R.string.settings_trakt_not_linked),
+                                            onClick = {
+                                                val session = simklSession
+                                                if (session != null) {
+                                                    // Unlinked: its access revoked on Simkl too (whatever the answer, it is forgotten here)
+                                                    profileScope.launch { runCatching { io.github.sim7b.tele.data.simkl.Simkl.revoke(simklClientId, session) } }
+                                                    repository.setSimklSession(null)
+                                                } else {
+                                                    linkingSimkl = true
+                                                }
+                                            }
                                         )
                                     }
                                     // Categories loaded from each source (chosen at the first opening)
@@ -1715,7 +1724,7 @@ fun SettingsScreen(
             ReceiveConfigDialog(repository = repository, onDismiss = { showReceiveConfig = false })
         }
         if (linkingSimkl) {
-            SimklLinkDialog(clientId = simklClientId, onLinked = { repository.setSimklToken(it) }, onDismiss = { linkingSimkl = false })
+            SimklLinkDialog(clientId = simklClientId, onLinked = { repository.setSimklSession(it) }, onDismiss = { linkingSimkl = false })
         }
         if (linkingTrakt) {
             TraktLinkDialog(app = traktApp, onLinked = { repository.setTraktSession(it) }, onDismiss = { linkingTrakt = false })
@@ -2476,6 +2485,8 @@ private fun ConfigEditDialog(
         }
         type == SourceType.XTREAM && (username.isBlank() || password.isBlank()) ->
             resources.getString(R.string.settings_missing_xtream_credentials)
+        type == SourceType.JELLYFIN && username.isBlank() -> resources.getString(R.string.settings_missing_jellyfin_user)
+        type == SourceType.PLEX && apiKey.isBlank() -> resources.getString(R.string.settings_missing_plex_link)
         else -> null
     }
 
@@ -2487,9 +2498,9 @@ private fun ConfigEditDialog(
                 url.removePrefix("https://").removePrefix("http://").substringBefore('/').substringBefore(':')
             },
             serverUrl = url,
-            apiKey = if (type == SourceType.DISPATCHARR) apiKey.trim() else "",
-            username = if (type == SourceType.XTREAM) username.trim() else "",
-            password = if (type == SourceType.XTREAM) password else "",
+            apiKey = if (type == SourceType.DISPATCHARR || type == SourceType.PLEX) apiKey.trim() else "",
+            username = if (type == SourceType.XTREAM || type == SourceType.JELLYFIN) username.trim() else "",
+            password = if (type == SourceType.XTREAM || type == SourceType.JELLYFIN) password else "",
             epgUrl = if (type == SourceType.M3U) epgUrl.trim().takeIf { it.isNotEmpty() } else null,
             customUserAgent = userAgent.trim().takeIf { it.isNotEmpty() }
         )
@@ -2570,6 +2581,8 @@ private fun ConfigEditDialog(
                         SourceType.DISPATCHARR -> stringResource(R.string.settings_profile_name_hint_dispatcharr)
                         SourceType.XTREAM -> stringResource(R.string.settings_profile_name_hint_xtream)
                         SourceType.M3U -> stringResource(R.string.settings_profile_name_hint_m3u)
+                        SourceType.JELLYFIN -> stringResource(R.string.source_type_jellyfin)
+                        SourceType.PLEX -> stringResource(R.string.source_type_plex)
                     },
                     accentColorObj = accentColorObj
                 )
@@ -2631,6 +2644,54 @@ private fun ConfigEditDialog(
                                 secret = true,
                                 modifier = Modifier.weight(1f)
                             )
+                        }
+                    }
+                    SourceType.JELLYFIN -> {
+                        TvInputField(
+                            label = stringResource(R.string.settings_server_address),
+                            value = serverUrl,
+                            onValueChange = { serverUrl = it },
+                            placeholder = stringResource(R.string.settings_jellyfin_url_hint),
+                            accentColorObj = accentColorObj
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            TvInputField(
+                                label = stringResource(R.string.settings_username),
+                                value = username,
+                                onValueChange = { username = it },
+                                placeholder = stringResource(R.string.settings_username_hint),
+                                accentColorObj = accentColorObj,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TvInputField(
+                                label = stringResource(R.string.settings_password),
+                                value = password,
+                                onValueChange = { password = it },
+                                placeholder = stringResource(R.string.settings_password),
+                                accentColorObj = accentColorObj,
+                                secret = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    SourceType.PLEX -> {
+                        TvInputField(
+                            label = stringResource(R.string.settings_server_address),
+                            value = serverUrl,
+                            onValueChange = { serverUrl = it },
+                            placeholder = stringResource(R.string.settings_plex_url_hint),
+                            accentColorObj = accentColorObj
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        var linkingPlex by remember { mutableStateOf(false) }
+                        ActionButton(
+                            label = stringResource(if (apiKey.isBlank()) R.string.settings_plex_link else R.string.settings_plex_linked),
+                            icon = if (apiKey.isBlank()) Icons.AutoMirrored.Filled.ArrowForward else Icons.Filled.Check,
+                            onClick = { linkingPlex = true }
+                        )
+                        if (linkingPlex) {
+                            PlexLinkDialog(onLinked = { token -> apiKey = token }, onDismiss = { linkingPlex = false })
                         }
                     }
                     SourceType.M3U -> {

@@ -3,6 +3,8 @@ package io.github.sim7b.tele.ui.vod
 import io.github.sim7b.tele.data.vod.VodLibrary
 import io.github.sim7b.tele.data.vod.GenreCatalog
 import io.github.sim7b.tele.data.vod.VodGenre
+import io.github.sim7b.tele.data.vod.FilmStudio
+import androidx.compose.foundation.focusable
 import io.github.sim7b.tele.data.vod.StreamingPlatform
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -136,6 +138,8 @@ import java.util.Locale
 private enum class VodTab(val labelRes: Int) {
     MOVIES(R.string.vod_tab_movies),
     SERIES(R.string.vod_tab_series),
+    // The Jellyfin and Plex titles, shown only when the user has such a server
+    MINE(R.string.vod_tab_mine),
     COLLECTIONS(R.string.vod_tab_collections)
 }
 
@@ -209,6 +213,10 @@ fun VodHomeScreen(
     nav: ScreenNav? = null,
     // Streaming services: their logos, and their catalog on TMDB (by popularity) when one is opened
     platformLogos: Map<StreamingPlatform, String> = emptyMap(),
+    // Logos of the studios of the Studios row (a TMDB key), their names without
+    studioLogos: Map<FilmStudio, String> = emptyMap(),
+    // A Jellyfin or Plex server enabled: the Library tab is there, its titles still loading or not
+    hasMediaServer: Boolean = false,
     platformCatalog: suspend (StreamingPlatform, VodKind) -> PlatformCatalog = { platform, kind ->
         PlatformCatalog(Ranking.of(platform, kind)?.let { rankings[it] }.orEmpty())
     },
@@ -268,18 +276,24 @@ fun VodHomeScreen(
     var libraryGenre by rememberSaveable { mutableStateOf<String?>(null) }
     val libraryGenreFocus = remember { HashMap<String, FocusRequester>() }
     fun libraryGenreRequester(entry: String) = libraryGenreFocus.getOrPut(entry) { FocusRequester() }
+    // Or a studio opened from the row of the studios (its titles of the library)
+    var studio by rememberSaveable { mutableStateOf<FilmStudio?>(null) }
+    val studioFocus = remember { HashMap<FilmStudio, FocusRequester>() }
+    fun studioRequester(entry: FilmStudio) = studioFocus.getOrPut(entry) { FocusRequester() }
     fun closeSubview() {
-        val closed = platform?.let { platformRequester(it) } ?: genre?.let { genreRequester(it) } ?: libraryGenre?.let { libraryGenreRequester(it) } ?: return
+        val closed = platform?.let { platformRequester(it) } ?: genre?.let { genreRequester(it) } ?: libraryGenre?.let { libraryGenreRequester(it) }
+            ?: studio?.let { studioRequester(it) } ?: return
         platform = null
         genre = null
         libraryGenre = null
+        studio = null
         scope.launch {
             rowsState.scrollToItem(0)
             closed.requestFocusWithRetry()
         }
     }
     // Registered after the one of the screen, before the one of the menu: Back closes the menu, then the service
-    BackHandler(enabled = platform != null || genre != null || libraryGenre != null) { closeSubview() }
+    BackHandler(enabled = platform != null || genre != null || libraryGenre != null || studio != null) { closeSubview() }
     // Registered after the one of the screen: Back closes the menu first
     BackHandler(enabled = railOpen) { closeRail() }
     val kind = when (tab) {
@@ -293,6 +307,12 @@ fun VodHomeScreen(
         platform = null
         genre = null
         libraryGenre = null
+        studio = null
+    }
+    // The studios of this kind with titles in the library (from the TMDB facts), each with its titles
+    val studios by produceState(emptyMap<FilmStudio, List<VodTitle>>(), kind, library.titles, indexVersion) {
+        val wanted = kind
+        value = if (wanted == null) emptyMap() else withContext(Dispatchers.Default) { FilmStudio.inLibrary(library.titles, wanted, facts()) }
     }
     val filter = kind?.let { filters[it] } ?: VodFilter()
 
@@ -331,7 +351,16 @@ fun VodHomeScreen(
     // The rows of the opened service: its titles of the home row at once, then its whole catalog on TMDB
     var subviewLoading by remember { mutableStateOf(false) }
     var subviewCount by remember { mutableIntStateOf(0) }
-    val subviewShelves by produceState(emptyList<VodShelf>(), platform, genre, libraryGenre, kind, library.titles, indexVersion) {
+    val subviewShelves by produceState(emptyList<VodShelf>(), platform, genre, libraryGenre, studio, kind, library.titles, indexVersion) {
+        val openedStudio = studio
+        if (openedStudio != null && kind != null) {
+            value = withContext(Dispatchers.Default) {
+                val titles = studios[openedStudio].orEmpty()
+                subviewCount = titles.size
+                VodBrowse.platformShelves(titles, facts())
+            }
+            return@produceState
+        }
         val openedLibraryGenre = libraryGenre
         if (openedLibraryGenre != null && kind != null) {
             value = withContext(Dispatchers.Default) {
@@ -369,7 +398,9 @@ fun VodHomeScreen(
         }
         val homeRow = rowsOfKind.firstOrNull { it.platform == opened }?.titles.orEmpty()
         subviewCount = homeRow.size
-        value = withContext(Dispatchers.Default) { VodBrowse.platformShelves(homeRow, facts()) }
+        // Its own productions in the library (from the TMDB facts), with or without a TMDB key on the TV
+        val localOriginals = withContext(Dispatchers.Default) { VodBrowse.originalsOf(library.titles, opened, kind, facts()) }
+        value = withContext(Dispatchers.Default) { VodBrowse.platformShelves(homeRow, facts(), localOriginals) }
         subviewLoading = true
         try {
             val catalog = platformCatalog(opened, kind)
@@ -377,7 +408,7 @@ fun VodHomeScreen(
                 val matcher = matcherFor(library.titles, rankings) ?: VodRankings.Matcher(library.titles, facts())
                 fun matched(items: List<RankedItem>) = items.mapNotNull { matcher.match(it) }.filter { it.kind == kind }.distinctBy { it.key }
                 val titles = matched(catalog.popular).ifEmpty { homeRow }
-                val originals = matched(catalog.originals)
+                val originals = (matched(catalog.originals) + localOriginals).distinctBy { it.key }
                 subviewCount = (titles + originals).distinctBy { it.key }.size
                 VodBrowse.platformShelves(titles, facts(), originals)
             }
@@ -386,8 +417,8 @@ fun VodHomeScreen(
         }
     }
     // The first poster of the service once its rows are there
-    LaunchedEffect(platform, genre, libraryGenre, subviewShelves.isNotEmpty()) {
-        if ((platform != null || genre != null || libraryGenre != null) && subviewShelves.isNotEmpty()) {
+    LaunchedEffect(platform, genre, libraryGenre, studio, subviewShelves.isNotEmpty()) {
+        if ((platform != null || genre != null || libraryGenre != null || studio != null) && subviewShelves.isNotEmpty()) {
             rowsState.scrollToItem(0)
             firstFocus.requestFocusWithRetry(attempts = 40)
         }
@@ -419,7 +450,7 @@ fun VodHomeScreen(
     // First card once the content is there
     LaunchedEffect(kindRows.isNotEmpty(), listed.isNotEmpty(), shelves.isNotEmpty(), gridView, tab) {
         val tabReady = if (gridView) listed.isNotEmpty() else shelves.isNotEmpty()
-        if ((kind != null && (tabReady || kindRows.isNotEmpty())) || tab == VodTab.COLLECTIONS) {
+        if ((kind != null && (tabReady || kindRows.isNotEmpty())) || tab == VodTab.COLLECTIONS || tab == VodTab.MINE) {
             firstFocus.requestFocusWithRetry(attempts = 40)
         }
     }
@@ -483,7 +514,7 @@ fun VodHomeScreen(
 
         Column(modifier = Modifier.fillMaxSize().padding(start = screenMargin(48.dp), end = screenMargin(48.dp), top = if (immersive) 18.dp else 26.dp)) {
             val tabs: @Composable () -> Unit = {
-                VodTab.entries.forEach { entry ->
+                VodTab.entries.filter { it != VodTab.MINE || library.mine.isNotEmpty() || hasMediaServer }.forEach { entry ->
                     VodChip(
                         label = stringResource(entry.labelRes),
                         selected = entry == tab,
@@ -526,11 +557,19 @@ fun VodHomeScreen(
                         current = when (tab) {
                             VodTab.MOVIES -> NavSection.MOVIES
                             VodTab.SERIES -> NavSection.SERIES
-                            VodTab.COLLECTIONS -> null
+                            VodTab.COLLECTIONS, VodTab.MINE -> null
                         },
                         currentFocus = tabFocus,
                         modifier = Modifier.align(Alignment.Center)
                     ) {
+                        if (library.mine.isNotEmpty() || hasMediaServer) {
+                            GlassTab(
+                                label = stringResource(R.string.vod_tab_mine),
+                                selected = tab == VodTab.MINE,
+                                onClick = { tab = VodTab.MINE },
+                                modifier = if (tab == VodTab.MINE) Modifier.focusRequester(tabFocus) else Modifier
+                            )
+                        }
                         GlassTab(
                             label = stringResource(R.string.vod_tab_collections),
                             selected = tab == VodTab.COLLECTIONS,
@@ -643,11 +682,12 @@ fun VodHomeScreen(
                     val openedPlatform = platform
                     val openedGenre = genre
                     val openedLibraryGenre = libraryGenre
-                    val opened = openedPlatform != null || openedGenre != null || openedLibraryGenre != null
+                    val openedStudio = studio
+                    val opened = openedPlatform != null || openedGenre != null || openedLibraryGenre != null || openedStudio != null
                     if (opened) {
                         SubviewHeader(
-                            label = openedPlatform?.label ?: openedGenre?.let { genreLabel(it) } ?: openedLibraryGenre.orEmpty(),
-                            logo = openedPlatform?.let { platformLogos[it] },
+                            label = openedPlatform?.label ?: openedGenre?.let { genreLabel(it) } ?: openedStudio?.label ?: openedLibraryGenre.orEmpty(),
+                            logo = openedPlatform?.let { platformLogos[it] } ?: openedStudio?.let { studioLogos[it] },
                             count = subviewCount,
                             loading = subviewLoading
                         )
@@ -723,6 +763,29 @@ fun VodHomeScreen(
                                 }
                             }
                         }
+                        // Then the studios that made titles of the library
+                        if (studios.isNotEmpty()) {
+                            item(key = STUDIOS_ROW) {
+                                CompositionLocalProvider(LocalBringIntoViewSpec provides rowFollow) {
+                                    SubviewRow(
+                                        label = stringResource(R.string.vod_studios_row),
+                                        entries = studios.keys.map { SubviewEntry(it, it.name, it.label, studioLogos[it]) },
+                                        onOpen = {
+                                            gridView = false
+                                            studio = it
+                                        },
+                                        focusOf = ::studioRequester,
+                                        rowFocus = rowRequester(STUDIOS_ROW),
+                                        onRowFocused = {
+                                            currentRow = if (platforms.isNotEmpty()) 1 else 0
+                                            currentKey = STUDIOS_ROW
+                                        },
+                                        onLeftAtStart = if (immersive) ({ railOpen = true }) else null,
+                                        firstFocus = if (platforms.isEmpty()) firstFocus else null
+                                    )
+                                }
+                            }
+                        }
                         // Then the main genres: each opens its best of the last years, of all time, its most popular
                         if (genres.isNotEmpty()) {
                             item(key = GENRES_ROW) {
@@ -737,11 +800,11 @@ fun VodHomeScreen(
                                         focusOf = ::genreRequester,
                                         rowFocus = rowRequester(GENRES_ROW),
                                         onRowFocused = {
-                                            currentRow = if (platforms.isNotEmpty()) 1 else 0
+                                            currentRow = (if (platforms.isNotEmpty()) 1 else 0) + (if (studios.isNotEmpty()) 1 else 0)
                                             currentKey = GENRES_ROW
                                         },
                                         onLeftAtStart = if (immersive) ({ railOpen = true }) else null,
-                                        firstFocus = if (platforms.isEmpty()) firstFocus else null
+                                        firstFocus = if (platforms.isEmpty() && studios.isEmpty()) firstFocus else null
                                     )
                                 }
                             }
@@ -758,16 +821,17 @@ fun VodHomeScreen(
                                         focusOf = ::libraryGenreRequester,
                                         rowFocus = rowRequester(GENRES_ROW),
                                         onRowFocused = {
-                                            currentRow = if (platforms.isNotEmpty()) 1 else 0
+                                            currentRow = (if (platforms.isNotEmpty()) 1 else 0) + (if (studios.isNotEmpty()) 1 else 0)
                                             currentKey = GENRES_ROW
                                         },
                                         onLeftAtStart = if (immersive) ({ railOpen = true }) else null,
-                                        firstFocus = if (platforms.isEmpty()) firstFocus else null
+                                        firstFocus = if (platforms.isEmpty() && studios.isEmpty()) firstFocus else null
                                     )
                                 }
                             }
                         }
-                        val rowsBefore = (if (platforms.isNotEmpty()) 1 else 0) + (if (genres.isNotEmpty() || libraryGenres.isNotEmpty()) 1 else 0)
+                        val rowsBefore = (if (platforms.isNotEmpty()) 1 else 0) + (if (studios.isNotEmpty()) 1 else 0) +
+                            (if (genres.isNotEmpty() || libraryGenres.isNotEmpty()) 1 else 0)
                         // Then the rows of this kind: continue watching, my list, collections, TMDB rankings
                         kindRows.forEachIndexed { rowIndex, row ->
                             item(key = "${row.kind}:${row.name}") {
@@ -833,6 +897,38 @@ fun VodHomeScreen(
                     }
                 }
 
+                VodTab.MINE -> {
+                    // The movies and series of the user's Jellyfin or Plex server, apart from the other sources
+                    val mineRows = remember(library.mine, progress) { VodRows.mine(library.mine, progress) }
+                    if (mineRows.isEmpty()) {
+                        Text(
+                            text = stringResource(if (library.loading) R.string.vod_loading else R.string.vod_library_empty),
+                            fontSize = 14.sp,
+                            color = TextSecondary,
+                            modifier = Modifier.padding(top = 24.dp).focusRequester(firstFocus).focusable()
+                        )
+                    }
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                        contentPadding = PaddingValues(top = 16.dp, bottom = 40.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        mineRows.forEachIndexed { index, row ->
+                            item(key = "mine:${row.kind}:${row.name}") {
+                                PosterRow(
+                                    label = rowTitle(row),
+                                    titles = row.titles,
+                                    progress = progressByTitle,
+                                    onOpenTitle = onOpenTitle,
+                                    onLongClick = { menuFor = it to row },
+                                    findPoster = findPoster,
+                                    firstFocus = if (index == 0) firstFocus else null
+                                )
+                            }
+                        }
+                    }
+                }
+
                 VodTab.COLLECTIONS -> {
                     LazyColumn(
                         verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -891,9 +987,10 @@ fun VodHomeScreen(
         // The rows of this section, to jump to one (Right or Back closes it)
         val menuEntries = when {
             kind == null -> emptyList()
-            platform != null || genre != null || libraryGenre != null -> subviewShelves.map { "platform:${it.kind}:${it.genre}" to shelfTitle(it) }
+            platform != null || genre != null || libraryGenre != null || studio != null -> subviewShelves.map { "platform:${it.kind}:${it.genre}" to shelfTitle(it) }
             gridView -> emptyList()
             else -> (if (platforms.isNotEmpty()) listOf(PLATFORMS_ROW to stringResource(R.string.vod_platforms_row)) else emptyList()) +
+                (if (studios.isNotEmpty()) listOf(STUDIOS_ROW to stringResource(R.string.vod_studios_row)) else emptyList()) +
                 (if (genres.isNotEmpty() || libraryGenres.isNotEmpty()) listOf(GENRES_ROW to stringResource(R.string.vod_genres_row)) else emptyList()) +
                 kindRows.map { "${it.kind}:${it.name}" to rowTitle(it) } + shelves.map { "${it.kind}:${it.genre}" to shelfTitle(it) }
         }
@@ -904,7 +1001,7 @@ fun VodHomeScreen(
             modifier = Modifier.align(Alignment.CenterStart)
         ) {
             ListsMenu(
-                title = platform?.label ?: genre?.let { genreLabel(it) } ?: libraryGenre ?: stringResource(tab.labelRes),
+                title = platform?.label ?: genre?.let { genreLabel(it) } ?: studio?.label ?: libraryGenre ?: stringResource(tab.labelRes),
                 entries = menuEntries,
                 current = currentRow,
                 focus = railFocus,

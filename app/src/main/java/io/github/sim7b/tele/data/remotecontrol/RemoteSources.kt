@@ -39,6 +39,8 @@ object RemoteSources {
     fun fromPhone(json: JSONObject, existing: SourceConfig?): SourceConfig? {
         fun field(name: String): String? = json.optString(name, "").trim().takeIf { it.length <= MAX_FIELD }
         val type = SourceType.entries.firstOrNull { it.name == json.optString("type") } ?: existing?.type ?: return null
+        // A Plex account is linked on the TV (plex.tv code): only changed from the phone once there
+        if (type == SourceType.PLEX && existing?.type != SourceType.PLEX) return null
         val name = field("name")?.takeIf { it.isNotEmpty() } ?: existing?.name ?: return null
         // The address of an existing source is only replaced when one is typed (the phone shows it without credentials)
         val url = field("serverUrl")?.takeIf { it.isNotEmpty() } ?: existing?.serverUrl ?: return null

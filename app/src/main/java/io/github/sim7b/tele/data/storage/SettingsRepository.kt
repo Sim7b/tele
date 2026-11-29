@@ -252,8 +252,8 @@ class SettingsRepository(context: Context) {
     // Simkl: the client ID of the user's application (simkl.com), then the access to the account (both encrypted)
     private val _simklClientId = MutableStateFlow("")
     val simklClientId: StateFlow<String> = _simklClientId.asStateFlow()
-    private val _simklToken = MutableStateFlow<String?>(null)
-    val simklToken: StateFlow<String?> = _simklToken.asStateFlow()
+    private val _simklSession = MutableStateFlow<io.github.sim7b.tele.data.simkl.SimklSession?>(null)
+    val simklSession: StateFlow<io.github.sim7b.tele.data.simkl.SimklSession?> = _simklSession.asStateFlow()
     // Teams and competitions followed: their programs in the guide (home row, guide category)
     private val _followedSport = MutableStateFlow<List<String>>(emptyList())
     val followedSport: StateFlow<List<String>> = _followedSport.asStateFlow()
@@ -354,7 +354,8 @@ class SettingsRepository(context: Context) {
         _traktSession.value = readSecretJson(KEY_TRAKT_SESSION)?.let { TraktSession.fromJson(it) }
         readSecretJson(KEY_SIMKL)?.let { simkl ->
             _simklClientId.value = simkl.optString("id")
-            _simklToken.value = simkl.optString("token").takeIf { it.isNotBlank() }
+            // An access of the former PIN flow (AUTH V1) is dropped: the account is linked again with AUTH V2
+            _simklSession.value = io.github.sim7b.tele.data.simkl.SimklSession.fromJson(simkl.optJSONObject("session"))
         }
         _vodSelections.value = VodCategories.fromJson(prefs.getString(KEY_VOD_SELECTIONS, null))
         _vodDisplay.value = prefs.getString(KEY_VOD_DISPLAY, null)?.let { saved ->
@@ -661,19 +662,29 @@ class SettingsRepository(context: Context) {
         val id = clientId.trim()
         if (id == _simklClientId.value) return
         _simklClientId.value = id
-        _simklToken.value = null
+        _simklSession.value = null
         saveSimkl()
+        setSimklWatchlist(null)
     }
 
-    fun setSimklToken(token: String?) {
-        _simklToken.value = token
+    fun setSimklSession(session: io.github.sim7b.tele.data.simkl.SimklSession?) {
+        _simklSession.value = session
         saveSimkl()
+        if (session == null) setSimklWatchlist(null)
     }
 
     private fun saveSimkl() = writeSecretJson(
         KEY_SIMKL,
-        JSONObject().put("id", _simklClientId.value).put("token", _simklToken.value.orEmpty()).takeIf { _simklClientId.value.isNotEmpty() }
+        JSONObject().put("id", _simklClientId.value).apply { _simklSession.value?.let { put("session", it.toJson()) } }
+            .takeIf { _simklClientId.value.isNotEmpty() }
     )
+
+    /** The Simkl watchlist kept on the TV with its activities snapshot (see Simkl.syncWatchlist); null: none yet. */
+    fun simklWatchlist(): io.github.sim7b.tele.data.simkl.SimklWatchlist? =
+        io.github.sim7b.tele.data.simkl.SimklWatchlist.fromJson(prefs.getString(KEY_SIMKL_WATCHLIST, null))
+
+    fun setSimklWatchlist(watchlist: io.github.sim7b.tele.data.simkl.SimklWatchlist?) =
+        prefs.edit { if (watchlist == null) remove(KEY_SIMKL_WATCHLIST) else putString(KEY_SIMKL_WATCHLIST, watchlist.toJson()) }
 
     /** Trakt client id or secret (null: unchanged); a new application unlinks the account. */
     fun setTraktApp(clientId: String? = null, clientSecret: String? = null) {
@@ -1252,6 +1263,7 @@ class SettingsRepository(context: Context) {
         private const val KEY_TRAKT_APP = "trakt_app"
         private const val KEY_TRAKT_SESSION = "trakt_session"
         private const val KEY_SIMKL = "simkl"
+        private const val KEY_SIMKL_WATCHLIST = "simkl_watchlist"
         private const val KEY_VOD_DISPLAY = "vod_display"
         private const val KEY_VOD_SELECTIONS = "vod_selections"
         private const val KEY_VOD_GROUPS_PREFIX = "vod_groups_"

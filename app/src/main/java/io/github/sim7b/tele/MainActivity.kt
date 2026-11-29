@@ -425,6 +425,8 @@ class MainActivity : ComponentActivity() {
 
             // Dispatcharr keys of every enabled server: a grouped channel may mix sources, and each key
             // only goes to its own server (origin check on every request)
+            // The images of a Plex server come with its token (its address only)
+            LaunchedEffect(enabledConfigs) { io.github.sim7b.tele.data.media.MediaServer.auths(enabledConfigs) }
             val streamAuths = remember(enabledConfigs) {
                 enabledConfigs.filter { it.type == SourceType.DISPATCHARR }.mapNotNull { ApiKeyAuth.of(it) }
             }
@@ -549,24 +551,40 @@ class MainActivity : ComponentActivity() {
                     delay(TRAKT_REFRESH_MS)
                 }
             }
-            // Simkl: its "plan to watch" list too, read again every half hour
+            // Simkl: its "plan to watch" list too, kept on the TV and brought up to date while the app is shown, at most
+            // every half hour: /sync/activities first, the list fetched only when it moved (Simkl's sync rules)
             val simklClientId by configRepository.simklClientId.collectAsState()
-            val simklToken by configRepository.simklToken.collectAsState()
-            val simklItems by produceState(emptyList<TraktItem>(), simklClientId, simklToken, vodEnabled) {
-                val token = simklToken
-                if (token == null || simklClientId.isBlank() || !vodEnabled) {
+            val simklSession by configRepository.simklSession.collectAsState()
+            val simklItems by produceState(emptyList<TraktItem>(), simklClientId, simklSession, vodEnabled) {
+                val session = simklSession
+                if (session == null || simklClientId.isBlank() || !vodEnabled) {
                     value = emptyList()
                     return@produceState
                 }
-                while (true) {
-                    try {
-                        value = io.github.sim7b.tele.data.simkl.Simkl.watchlist(simklClientId, token)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.w("Simkl", "Watchlist unavailable: ${e.javaClass.simpleName}")
+                var watchlist = withContext(Dispatchers.IO) { configRepository.simklWatchlist() }
+                value = watchlist?.planned.orEmpty()
+                lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    while (true) {
+                        try {
+                            val fresh = io.github.sim7b.tele.data.simkl.Simkl.fresh(simklClientId, session)
+                            if (fresh != session) {
+                                // Saved, this runs again with it (none: the account is no longer linked)
+                                configRepository.setSimklSession(fresh)
+                                return@repeatOnLifecycle
+                            }
+                            val synced = io.github.sim7b.tele.data.simkl.Simkl.syncWatchlist(simklClientId, fresh, watchlist)
+                            if (synced !== watchlist) {
+                                watchlist = synced
+                                withContext(Dispatchers.IO) { configRepository.setSimklWatchlist(synced) }
+                                value = synced.planned
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Log.w("Simkl", "Watchlist unavailable: ${e.javaClass.simpleName}")
+                        }
+                        delay(TRAKT_REFRESH_MS)
                     }
-                    delay(TRAKT_REFRESH_MS)
                 }
             }
             val traktWatchlist = remember(traktItems, simklItems, traktLibrary.titles) { TraktMatch.titles(traktItems + simklItems, traktLibrary.titles) }
@@ -822,9 +840,9 @@ class MainActivity : ComponentActivity() {
                     val screenNav = if (homeStyle == HomeStyle.IMMERSIVE && !Device.isTouch) {
                         ScreenNav(
                             onHome = { currentScreen = CurrentScreen.Home },
-                            onGuide = if (hasGuide) ({ currentScreen = CurrentScreen.Guide }) else null,
+                            onGuide = ({ currentScreen = CurrentScreen.Guide }),
                             onVod = if (vodEnabled) ({ kind -> openVodSection(kind) }) else null,
-                            onRecordings = if (recordings.isNotEmpty()) ({ currentScreen = CurrentScreen.Recordings }) else null,
+                            onRecordings = ({ currentScreen = CurrentScreen.Recordings }),
                             onSearch = { currentScreen = CurrentScreen.Search(startWithVoice = false) },
                             onSettings = { currentScreen = CurrentScreen.Settings() },
                             updateAvailable = updateState.release != null && updateState !is UpdateState.Failed,
@@ -894,8 +912,8 @@ class MainActivity : ComponentActivity() {
                                     onOpenSettings = { currentScreen = CurrentScreen.Settings() },
                                     onOpenSearch = { voice -> currentScreen = CurrentScreen.Search(startWithVoice = voice) },
                                     onOpenVod = if (vodEnabled) ({ kind -> openVodSection(kind) }) else null,
-                                    onOpenGuide = if (hasGuide) ({ currentScreen = CurrentScreen.Guide }) else null,
-                                    onOpenRecordings = if (recordings.isNotEmpty()) ({ currentScreen = CurrentScreen.Recordings }) else null,
+                                    onOpenGuide = ({ currentScreen = CurrentScreen.Guide }),
+                                    onOpenRecordings = ({ currentScreen = CurrentScreen.Recordings }),
                                     previewDelayMs = previewDelay.millis.takeIf { !showWelcome && !showGuide && !ultra },
                                     onPreviewChannel = { channel -> previewChannel(channel) },
                                     previewSurface = { PreviewVideo(playerManager) }
@@ -956,8 +974,8 @@ class MainActivity : ComponentActivity() {
                                         viewModel.refresh()
                                     },
                                     onOpenVod = if (vodEnabled) ({ kind -> openVodSection(kind) }) else null,
-                                    onOpenGuide = if (hasGuide) ({ currentScreen = CurrentScreen.Guide }) else null,
-                                    onOpenRecordings = if (recordings.isNotEmpty()) ({ currentScreen = CurrentScreen.Recordings }) else null,
+                                    onOpenGuide = ({ currentScreen = CurrentScreen.Guide }),
+                                    onOpenRecordings = ({ currentScreen = CurrentScreen.Recordings }),
                                     onOpenSport = if (showSport) ({ currentScreen = CurrentScreen.Sport }) else null,
                                     // Not on a phone / tablet: the focus does not follow the eyes there, a tap opens the channel
                                     previewDelayMs = previewDelay.millis.takeIf { !showWelcome && !showGuide && !Device.isTouch && !ultra },
@@ -1140,6 +1158,9 @@ class MainActivity : ComponentActivity() {
                                     initialRows = viewModel.vod.lastRows,
                                     matcherFor = { titles, ranked -> viewModel.vod.matcher(titles, ranked) },
                                     platformLogos = platformLogos,
+                                    studioLogos = viewModel.vod.studioLogos.collectAsState().value,
+                                    // The Library tab as soon as a Jellyfin or Plex server is enabled (even still loading)
+                                    hasMediaServer = enabledConfigs.any { it.type.mediaServer },
                                     platformCatalog = { platform, kind -> viewModel.vod.platformCatalog(platform, kind) },
                                     genreCatalog = { genre, kind -> viewModel.vod.genreCatalog(genre, kind) },
                                     onPrefetchPlatform = { platform, kind -> viewModel.vod.prefetchPlatform(platform, kind) },
@@ -1318,10 +1339,12 @@ class MainActivity : ComponentActivity() {
                                 request = request,
                                 playerManager = playerManager,
                                 onPauseHold = { hold -> viewModel.holdVod(playerManager.playingUrl.value, hold) },
-                                streamAuths = streamAuths,
+                                streamAuths = streamAuths + io.github.sim7b.tele.data.media.MediaServer.auths(enabledConfigs),
                                 userAgent = configsById[request.sourceId]?.playerUserAgent,
                                 onProgress = { played, position, duration ->
                                     if (isReplay) return@VodPlayerScreen
+                                    // A Jellyfin or Plex file: where it is told to its server too (every half minute, and at the end)
+                                    reportToMediaServer(playerManager.playingUrl.value, position, duration, configsById)
                                     lifecycleScope.launch(Dispatchers.IO) {
                                         configRepository.vodStore.saveProgress(
                                             key = VodRows.progressKey(played.titleKey, played.episodeKey),
@@ -1351,14 +1374,16 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                     // And to the Simkl history
-                                    val simkl = simklToken
+                                    val simkl = simklSession
                                     if (simkl != null && simklClientId.isNotBlank() && duration > 0 && position >= duration * VodProgress.FINISHED_FRACTION &&
                                         (played.tmdbId != null || played.imdbId != null) && simklSent.add(played.itemKey)
                                     ) {
                                         lifecycleScope.launch {
                                             try {
+                                                val fresh = io.github.sim7b.tele.data.simkl.Simkl.fresh(simklClientId, simkl) ?: return@launch
+                                                if (fresh != simkl) configRepository.setSimklSession(fresh)
                                                 io.github.sim7b.tele.data.simkl.Simkl.addToHistory(
-                                                    simklClientId, simkl,
+                                                    simklClientId, fresh,
                                                     TraktWatched(played.tmdbId, played.imdbId, played.season, played.episode, System.currentTimeMillis())
                                                 )
                                             } catch (e: CancellationException) {
@@ -1413,7 +1438,7 @@ class MainActivity : ComponentActivity() {
                                 playerManager = playerManager,
                                 onOpenInVlc = liveVlc,
                                 categoryOrder = categoryOrder,
-                                streamAuths = streamAuths,
+                                streamAuths = streamAuths + io.github.sim7b.tele.data.media.MediaServer.auths(enabledConfigs),
                                 userAgent = channelConfig?.playerUserAgent,
                                 loadStreams = { viewModel.loadStreams(liveChannel) },
                                 resolveStreams = { ch -> viewModel.automaticStreamUrls(ch) },
@@ -1787,6 +1812,33 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch(Dispatchers.IO) { viewModel.configRepository.vodStore.saveProgress(target.first, target.second, position, duration) }
     }
 
+    // Last position told to a media server, by item: not more than every half minute
+    private val mediaReports = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    private fun reportToMediaServer(url: String?, position: Long, duration: Long, configs: Map<String, io.github.sim7b.tele.data.model.SourceConfig>) {
+        val item = io.github.sim7b.tele.data.media.MediaServer.played(url) ?: return
+        val config = configs[item.configId] ?: return
+        val finished = duration > 0 && position >= duration * VodProgress.FINISHED_FRACTION
+        val now = SystemClock.elapsedRealtime()
+        val last = mediaReports[item.itemId]
+        if (!finished && last != null && now - last < MEDIA_REPORT_MS) return
+        if (finished && last == Long.MAX_VALUE) return
+        mediaReports[item.itemId] = if (finished) Long.MAX_VALUE else now
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                when (config.type) {
+                    SourceType.JELLYFIN -> io.github.sim7b.tele.data.media.JellyfinVod.report(config, item, position, finished)
+                    SourceType.PLEX -> io.github.sim7b.tele.data.media.PlexVod.report(config, item, position, finished)
+                    else -> Unit
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("MediaServer", "Position not sent: ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
     /** Plays [url] in VLC from [positionMs]; [vod]: the progress key and title of a movie or an episode. */
     private fun openInVlc(url: String, title: String, positionMs: Long, vod: Pair<String, String>?) {
         vlcVod = vod
@@ -1893,3 +1945,4 @@ private fun VlcFallback(open: (() -> Unit)?, url: String?, enabled: Boolean, pla
 }
 
 private const val VLC_FALLBACK_DELAY_MS = 1_500L
+private const val MEDIA_REPORT_MS = 30_000L

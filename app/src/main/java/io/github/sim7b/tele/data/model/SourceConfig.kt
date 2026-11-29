@@ -14,7 +14,13 @@ import java.util.UUID
 enum class SourceType(@param:StringRes val labelRes: Int) {
     DISPATCHARR(R.string.source_type_dispatcharr),
     XTREAM(R.string.source_type_xtream),
-    M3U(R.string.source_type_m3u)
+    M3U(R.string.source_type_m3u),
+    // Movies and series of a media server only (no live channels)
+    JELLYFIN(R.string.source_type_jellyfin),
+    PLEX(R.string.source_type_plex);
+
+    /** A media server: movies and series only. */
+    val mediaServer: Boolean get() = this == JELLYFIN || this == PLEX
 }
 
 /**
@@ -64,7 +70,8 @@ data class SourceConfig(
             return when (type) {
                 SourceType.M3U -> base + parsed.encodedPath.takeIf { it != "/" }.orEmpty()
                 SourceType.XTREAM -> if (username.isNotBlank()) "$base  ·  $username" else base
-                SourceType.DISPATCHARR -> base
+                SourceType.DISPATCHARR, SourceType.PLEX -> base
+                SourceType.JELLYFIN -> if (username.isNotBlank()) "$base  ·  $username" else base
             }
         }
 
