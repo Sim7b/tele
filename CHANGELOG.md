@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.48](https://github.com/Sim7b/tele/compare/v0.3.47...v0.3.48) (2026-11-29)
+
+### Features
+
+* Jellyfin and Plex library, studios, originals and Simkl AUTH V2 ([#94](https://github.com/Sim7b/tele/issues/94)) ([05f007f](https://github.com/Sim7b/tele/commit/05f007fc64bd9f1f3a4622aeaae0a363197a3840))
+* Simkl app of Télé built into the release ([#95](https://github.com/Sim7b/tele/issues/95)) ([7e392c2](https://github.com/Sim7b/tele/commit/7e392c221eb711ea5052a19c5997c36703912053))
+
 ## [0.3.47](https://github.com/Sim7b/tele/compare/v0.3.46...v0.3.47) (2026-11-29)
 
 ### Features
