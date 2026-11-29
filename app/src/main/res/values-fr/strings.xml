@@ -1159,4 +1159,5 @@
     <string name="vod_library_empty">Aucun film ni série sur votre serveur Jellyfin ou Plex pour l\'instant : vérifiez ses bibliothèques dans Réglages → Films et séries → Contenu chargé.</string>
     <string name="simkl_instructions">Scannez le QR code avec votre téléphone, ou ouvrez %1$s et saisissez ce code, puis autorisez Télé</string>
     <string name="simkl_not_v2">Simkl refuse ce client ID : créez une application AUTH V2 (type « TV, devices &amp; command line ») sur simkl.com et saisissez son client ID</string>
+    <string name="settings_simkl_description_builtin">Simkl : la liste à voir sur l\'accueil et les films et épisodes vus jusqu\'au bout ajoutés à votre historique. Liez votre compte ; le client ID de votre propre application Simkl est facultatif.</string>
 </resources>
