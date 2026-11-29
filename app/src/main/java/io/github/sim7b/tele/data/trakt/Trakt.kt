@@ -82,7 +82,7 @@ object Trakt {
         val request = Request.Builder().url("$API/oauth/device/token").post(body.toString().toRequestBody(JSON)).headers(app, null).build()
         HttpClients.base.newCall(request).executeCancellable { response ->
             when (response.code) {
-                200 -> Poll.Linked(parseSession(JSONObject(response.body.string().take(MAX_BODY)), now))
+                200 -> Poll.Linked(parseSession(JSONObject(HttpClients.jsonString(response.body, MAX_BODY)), now))
                 400, 429 -> Poll.Pending
                 404, 409, 410 -> Poll.Expired
                 418 -> Poll.Denied
@@ -110,7 +110,7 @@ object Trakt {
             val request = Request.Builder().url("$API/oauth/token").post(body.toString().toRequestBody(JSON)).headers(app, null).build()
             HttpClients.base.newCall(request).executeCancellable { response ->
                 when {
-                    response.isSuccessful -> parseSession(JSONObject(response.body.string().take(MAX_BODY)), now)
+                    response.isSuccessful -> parseSession(JSONObject(HttpClients.jsonString(response.body, MAX_BODY)), now)
                     response.code == 400 || response.code == 401 -> null
                     else -> throw IOException("Trakt ${response.code}")
                 }
@@ -124,7 +124,7 @@ object Trakt {
             val request = Request.Builder().url("$API/sync/watchlist/$type/added?limit=$MAX_ITEMS").get().headers(app, session).build()
             HttpClients.base.newCall(request).executeCancellable { response ->
                 if (!response.isSuccessful) throw IOException("Trakt ${response.code}")
-                parseWatchlist(JSONArray(response.body.string().take(MAX_BODY)))
+                parseWatchlist(JSONArray(HttpClients.jsonString(response.body, MAX_BODY)))
             }
         }
     }
@@ -166,7 +166,7 @@ object Trakt {
         val request = Request.Builder().url(API + path).post(body.toString().toRequestBody(JSON)).headers(app, session).build()
         return HttpClients.base.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("Trakt ${response.code}")
-            val text = response.body.string().take(MAX_BODY)
+            val text = HttpClients.jsonString(response.body, MAX_BODY)
             if (text.isBlank()) JSONObject() else JSONObject(text)
         }
     }
@@ -179,7 +179,7 @@ object Trakt {
     }
 
     // Answers are small; anything bigger is cut (and fails to parse rather than filling the memory)
-    private const val MAX_BODY = 2 * 1024 * 1024
+    private const val MAX_BODY = 2L * 1024 * 1024
 }
 
 /** The titles of the library matching the Trakt items, in the order of the items (by TMDB id, else IMDb id). */

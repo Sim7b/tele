@@ -8,6 +8,7 @@ import io.github.sim7b.tele.data.vod.VodEpisode
 import io.github.sim7b.tele.data.vod.VodKind
 import io.github.sim7b.tele.data.vod.VodLanguages
 import io.github.sim7b.tele.data.vod.VodRow
+import io.github.sim7b.tele.data.vod.VodShared
 import io.github.sim7b.tele.data.vod.VodSeason
 import io.github.sim7b.tele.data.vod.VodTitle
 import io.github.sim7b.tele.data.vod.VodVersion
@@ -132,7 +133,7 @@ internal object VodBinary {
         val sourceId = data.readUTF()
         val kind = VodKind.entries.getOrNull(data.readUnsignedByte())
         val entry = VodEntry(
-            sourceId = sourceId,
+            sourceId = VodShared.text(sourceId) ?: sourceId,
             kind = kind ?: VodKind.MOVIE,
             providerId = text(data).orEmpty(),
             name = text(data).orEmpty(),
@@ -141,17 +142,17 @@ internal object VodBinary {
             posterUrl = text(data),
             backdropUrl = text(data),
             plot = text(data),
-            genres = strings(data),
+            genres = VodShared.list(strings(data)),
             rating = data.readDouble().takeIf { it > 0 },
             tmdbId = text(data),
             imdbId = text(data),
             addedAt = data.readLong().takeIf { it > 0 },
-            category = text(data),
+            category = VodShared.text(text(data)),
             streamUrl = text(data),
-            qualityTags = strings(data),
-            languageTags = strings(data),
+            qualityTags = VodShared.list(strings(data)),
+            languageTags = VodShared.list(strings(data)),
             uuid = text(data),
-            containerExtension = text(data),
+            containerExtension = VodShared.text(text(data)),
             season = data.readInt().takeIf { it >= 0 },
             episode = data.readInt().takeIf { it >= 0 }
         )
@@ -181,20 +182,34 @@ internal object VodBinary {
     fun readTitle(data: DataInputStream): VodTitle? {
         val key = data.readUTF()
         val kind = VodKind.entries.getOrNull(data.readUnsignedByte())
+        val name = text(data).orEmpty()
+        val year = optInt(data)
+        val poster = text(data)
+        val backdrop = text(data)
+        val plot = text(data)
+        val genres = VodShared.list(strings(data))
+        val rating = data.readDouble().takeIf { it >= 0 }
+        val tmdbId = text(data)
+        val imdbId = text(data)
+        val addedAt = data.readLong().takeIf { it != Long.MIN_VALUE }
+        val entries = list(data, ::readEntry)
+        // The texts of the title come from one of its entries: the entry's instance, not a second copy
+        fun shared(value: String?, of: (VodEntry) -> String?): String? =
+            value?.let { entries.firstNotNullOfOrNull { entry -> of(entry)?.takeIf { it == value } } ?: it }
         val title = VodTitle(
             key = key,
             kind = kind ?: VodKind.MOVIE,
-            title = text(data).orEmpty(),
-            year = optInt(data),
-            posterUrl = text(data),
-            backdropUrl = text(data),
-            plot = text(data),
-            genres = strings(data),
-            rating = data.readDouble().takeIf { it >= 0 },
-            tmdbId = text(data),
-            imdbId = text(data),
-            addedAt = data.readLong().takeIf { it != Long.MIN_VALUE },
-            entries = list(data, ::readEntry),
+            title = shared(name) { it.title }.orEmpty(),
+            year = year,
+            posterUrl = shared(poster) { it.posterUrl },
+            backdropUrl = shared(backdrop) { it.backdropUrl },
+            plot = shared(plot) { it.plot },
+            genres = genres,
+            rating = rating,
+            tmdbId = shared(tmdbId) { it.tmdbId },
+            imdbId = imdbId,
+            addedAt = addedAt,
+            entries = entries,
             languages = VodLanguages(strings(data).toSet(), strings(data).toSet())
         )
         return title.takeIf { kind != null }

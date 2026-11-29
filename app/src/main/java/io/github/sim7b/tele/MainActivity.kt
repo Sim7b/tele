@@ -47,6 +47,8 @@ import io.github.sim7b.tele.data.sport.SportEvent
 import io.github.sim7b.tele.data.sport.SportEvents
 import io.github.sim7b.tele.data.sport.SportBoard
 import io.github.sim7b.tele.data.model.UltraLight
+import io.github.sim7b.tele.data.model.MemoryBudget
+import io.github.sim7b.tele.data.model.MemoryTrim
 import io.github.sim7b.tele.data.model.UltraLightMode
 import io.github.sim7b.tele.ui.components.LocalUltraLight
 import io.github.sim7b.tele.ui.screens.SportScreen
@@ -70,6 +72,7 @@ import android.provider.Settings
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.result.contract.ActivityResultContracts
+import io.github.sim7b.tele.playback.Vlc
 import androidx.core.content.ContextCompat
 import io.github.sim7b.tele.ui.components.ScreenNav
 import io.github.sim7b.tele.ui.components.LocalImmersive
@@ -150,6 +153,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.distinctUntilChanged
+import androidx.compose.runtime.snapshotFlow
+import io.github.sim7b.tele.data.model.StartScreen
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeoutOrNull
@@ -187,6 +192,7 @@ sealed class CurrentScreen {
 }
 
 private const val WELCOME_MIN_MS = 1_800L
+private const val START_GUIDE_WAIT_MS = 10_000L
 private const val HOME_RESUME_SIZE = 12
 // Followed sport looked up again in the guide (matches start, end)
 private const val SPORT_REFRESH_MS = 5 * 60_000L
@@ -242,6 +248,11 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val enabledConfigs by configRepository.enabledConfigs.collectAsState()
+            // VLC on the device: the streams the player cannot play are offered to it (see Vlc)
+            val vlcInstalled = remember { Vlc.isInstalled(applicationContext) }
+            val vlcFallback by configRepository.vlcFallback.collectAsState()
+            val previewSound by configRepository.previewSound.collectAsState()
+            LaunchedEffect(previewSound) { playerManager.previewSound = previewSound }
             val uiDensity by configRepository.uiDensity.collectAsState()
             val themeBackground by configRepository.themeBackground.collectAsState()
             val accentColor by configRepository.accentColor.collectAsState()
@@ -287,7 +298,11 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(audioPassthrough) { playerManager.audioPassthrough = audioPassthrough }
             val bufferSize by configRepository.bufferSize.collectAsState()
             val subtitleAppearance by configRepository.subtitleAppearance.collectAsState()
-            LaunchedEffect(bufferSize, ultra) { playerManager.bufferSize = if (ultra) BufferSize.SMALL else bufferSize }
+            // Automatic: from the memory of the device, one size more after repeated stalls of the live channels
+            val liveStalls by playerManager.liveStalls.collectAsState()
+            LaunchedEffect(bufferSize, ultra, liveStalls >= BufferSize.STALLS_TO_GROW) {
+                playerManager.bufferSize = if (ultra) BufferSize.SMALL else bufferSize.resolve(MemoryBudget.current.tier, liveStalls)
+            }
             val timeshiftOn by configRepository.timeshift.collectAsState()
             // Ultra light: no timeshift recording on the storage
             LaunchedEffect(timeshiftOn, ultra) { playerManager.timeshiftEnabled = timeshiftOn && !ultra }
@@ -312,7 +327,7 @@ class MainActivity : ComponentActivity() {
             // Filters of the Movies and Series tabs, kept while browsing sheets; the defaults of the settings first
             val vodDisplay by configRepository.vodDisplay.collectAsState()
             var vodFilters by remember(vodDisplay.defaults) { mutableStateOf(vodDisplay.defaults) }
-            LaunchedEffect(vodDisplay.hideTheater) { viewModel.vod.reapply() }
+            LaunchedEffect(vodDisplay.hideTheater, vodDisplay.tmdbOnly) { viewModel.vod.reapply() }
             // Collections are saved off the main thread
             fun vodStore(change: VodStore.() -> Unit) {
                 lifecycleScope.launch(Dispatchers.IO) { configRepository.vodStore.change() }
@@ -534,7 +549,27 @@ class MainActivity : ComponentActivity() {
                     delay(TRAKT_REFRESH_MS)
                 }
             }
-            val traktWatchlist = remember(traktItems, traktLibrary.titles) { TraktMatch.titles(traktItems, traktLibrary.titles) }
+            // Simkl: its "plan to watch" list too, read again every half hour
+            val simklClientId by configRepository.simklClientId.collectAsState()
+            val simklToken by configRepository.simklToken.collectAsState()
+            val simklItems by produceState(emptyList<TraktItem>(), simklClientId, simklToken, vodEnabled) {
+                val token = simklToken
+                if (token == null || simklClientId.isBlank() || !vodEnabled) {
+                    value = emptyList()
+                    return@produceState
+                }
+                while (true) {
+                    try {
+                        value = io.github.sim7b.tele.data.simkl.Simkl.watchlist(simklClientId, token)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w("Simkl", "Watchlist unavailable: ${e.javaClass.simpleName}")
+                    }
+                    delay(TRAKT_REFRESH_MS)
+                }
+            }
+            val traktWatchlist = remember(traktItems, simklItems, traktLibrary.titles) { TraktMatch.titles(traktItems + simklItems, traktLibrary.titles) }
             // Lists of channels made by the user (with their channels found), and the channel menu actions on them
             val channelListViews by viewModel.channelLists.collectAsState()
             val savedChannelLists by configRepository.channelLists.collectAsState()
@@ -549,6 +584,33 @@ class MainActivity : ComponentActivity() {
             val recentChannels = remember(recentIds, visibleChannels) {
                 val byId = visibleChannels.associateBy { it.id }
                 recentIds.mapNotNull { byId[it] }
+            }
+            // The screen chosen in the settings, opened once after the welcome (unless a link opened another)
+            var startApplied by rememberSaveable { mutableStateOf(false) }
+            LaunchedEffect(showWelcome) {
+                if (showWelcome || startApplied) return@LaunchedEffect
+                startApplied = true
+                if (currentScreen != CurrentScreen.Home) return@LaunchedEffect
+                when (StartScreen.resolve(configRepository.startScreen.value, configRepository.lastSection.value)) {
+                    StartScreen.LAST_CHANNEL -> recentChannels.firstOrNull()?.let { currentScreen = CurrentScreen.Player(it) }
+                    StartScreen.GUIDE -> {
+                        // The guide may still be loading: waited for a moment
+                        val ready = withTimeoutOrNull(START_GUIDE_WAIT_MS) { snapshotFlow { hasGuide }.first { it } } == true
+                        if (ready && currentScreen == CurrentScreen.Home) currentScreen = CurrentScreen.Guide
+                    }
+                    StartScreen.MOVIES -> if (vodEnabled && !vodHidden) openVodSection(VodKind.MOVIE)
+                    StartScreen.SERIES -> if (vodEnabled && !vodHidden) openVodSection(VodKind.SERIES)
+                    else -> Unit
+                }
+            }
+            // The section shown, to open on it next time (StartScreen.LAST_SECTION)
+            LaunchedEffect(currentScreen, vodSection) {
+                when (currentScreen) {
+                    CurrentScreen.Home -> StartScreen.HOME
+                    CurrentScreen.Guide -> StartScreen.GUIDE
+                    CurrentScreen.Vod -> if (vodSection == VodKind.SERIES) StartScreen.SERIES else StartScreen.MOVIES
+                    else -> null
+                }?.let { configRepository.setLastSection(it) }
             }
             // Recordings on the device: planned from the guide or the player, written by RecordingService
             val recordings by recordingStore.recordings.collectAsState()
@@ -633,6 +695,26 @@ class MainActivity : ComponentActivity() {
             )
             // Resume on another TV (plugin "handoff"): what this TV plays is told to the server while it plays
             val deviceName = remember { Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME)?.take(60) ?: Build.MODEL }
+            // The remote of a paired phone: what this screen shows, kept up to date for it
+            val phoneBridge = remember { PhoneBridge(this@MainActivity, playerManager) { request -> appRequests.value = request } }
+            DisposableEffect(phoneBridge) {
+                io.github.sim7b.tele.data.remotecontrol.RemoteControl.bridge = phoneBridge
+                onDispose { if (io.github.sim7b.tele.data.remotecontrol.RemoteControl.bridge === phoneBridge) io.github.sim7b.tele.data.remotecontrol.RemoteControl.bridge = null }
+            }
+            val bridgeLibrary by viewModel.vod.library.collectAsState()
+            SideEffect {
+                val screen = currentScreen
+                val vod = (screen as? CurrentScreen.VodPlayer)?.request
+                phoneBridge.shown = PhoneBridge.Shown(
+                    channel = (screen as? CurrentScreen.Player)?.channel?.let { playing -> unhiddenChannels.firstOrNull { it.id == playing.id } ?: playing },
+                    vodTitle = vod?.title,
+                    vodSubtitle = vod?.episodeTitle?.let { title -> listOfNotNull(vod.season?.let { "S$it" }, vod.episode?.let { "E$it" }).joinToString("") + " · " + title },
+                    vodImage = vod?.posterUrl ?: vod?.imageUrl,
+                    channels = unhiddenChannels,
+                    titles = if (vodEnabled && !vodHidden) bridgeLibrary.titles else emptyList(),
+                    categories = categoryCounts.map { it.first }
+                )
+            }
             val playingItem: HandoffItem? = when (val screen = currentScreen) {
                 is CurrentScreen.Player -> HandoffItem(HandoffItem.LIVE, screen.channel.id, screen.channel.name)
                 is CurrentScreen.VodPlayer -> screen.request.takeIf { !it.titleKey.startsWith(REPLAY_KEY_PREFIX) }
@@ -1061,6 +1143,7 @@ class MainActivity : ComponentActivity() {
                                     platformCatalog = { platform, kind -> viewModel.vod.platformCatalog(platform, kind) },
                                     genreCatalog = { genre, kind -> viewModel.vod.genreCatalog(genre, kind) },
                                     onPrefetchPlatform = { platform, kind -> viewModel.vod.prefetchPlatform(platform, kind) },
+                                    becauseVersion = viewModel.vod.becauseVersion.collectAsState().value,
                                     buildRows = { p, m, c, h -> viewModel.vod.rows(p, m, c, h) },
                                     browse = { kind, filter -> viewModel.vod.browse(kind, filter) },
                                     cachedBrowse = { kind, filter -> viewModel.vod.cachedBrowse(kind, filter) },
@@ -1162,6 +1245,10 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
                                 }
+                                // Fanart.tv first (setting): its HD backdrop behind the sheet
+                                val fanartBackdrop by produceState<String?>(null, title.key, title.tmdbId) {
+                                    value = io.github.sim7b.tele.data.remote.ProgramPosterRepository.getFanartBackdrop(title.tmdbId, title.kind == VodKind.MOVIE)
+                                }
                                 // Titles of the library that may also please, under the sheet
                                 val related by produceState(emptyList<VodTitle>(), title.key, title.tmdbId) {
                                     value = try {
@@ -1176,7 +1263,9 @@ class MainActivity : ComponentActivity() {
                                     related = related,
                                     onOpenTitle = { other -> currentScreen = CurrentScreen.VodDetail(other.key, returnTo = screen.returnTo) },
                                     title = title,
-                                    details = ordered,
+                                    details = ordered?.let { found ->
+                                        fanartBackdrop?.let { found.copy(title = found.title.copy(backdropUrl = it)) } ?: found
+                                    },
                                     languagesMeasured = viewModel.vod.languagesMeasured(title),
                                     loadFailed = failed,
                                     progress = vodProgress,
@@ -1214,7 +1303,16 @@ class MainActivity : ComponentActivity() {
                             val segments by produceState<io.github.sim7b.tele.data.vod.VodSegments?>(null, request) {
                                 value = viewModel.vod.segments(request.sourceId, request.tmdbId, request.season, request.episode)
                             }
+                            val vodUrl by playerManager.playingUrl.collectAsState()
+                            val vodVlc = vodUrl?.takeIf { vlcInstalled && !isReplay && Vlc.canOpen(configsById[request.sourceId]?.type, it) }?.let { url ->
+                                {
+                                    val position = playerManager.positionAndDuration().first.takeIf { it > 0 } ?: request.startMs
+                                    openInVlc(url, request.label, position, VodRows.progressKey(request.titleKey, request.episodeKey) to request.titleKey)
+                                }
+                            }
+                            VlcFallback(vodVlc, vodUrl, vlcFallback, playerManager)
                             VodPlayerScreen(
+                                onOpenInVlc = vodVlc,
                                 subtitleAppearance = subtitleAppearance,
                                 segments = segments,
                                 request = request,
@@ -1252,6 +1350,24 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
                                     }
+                                    // And to the Simkl history
+                                    val simkl = simklToken
+                                    if (simkl != null && simklClientId.isNotBlank() && duration > 0 && position >= duration * VodProgress.FINISHED_FRACTION &&
+                                        (played.tmdbId != null || played.imdbId != null) && simklSent.add(played.itemKey)
+                                    ) {
+                                        lifecycleScope.launch {
+                                            try {
+                                                io.github.sim7b.tele.data.simkl.Simkl.addToHistory(
+                                                    simklClientId, simkl,
+                                                    TraktWatched(played.tmdbId, played.imdbId, played.season, played.episode, System.currentTimeMillis())
+                                                )
+                                            } catch (e: CancellationException) {
+                                                throw e
+                                            } catch (e: Exception) {
+                                                Log.w("Simkl", "History not sent: ${e.javaClass.simpleName}")
+                                            }
+                                        }
+                                    }
                                 },
                                 onBack = { currentScreen = screen.returnTo },
                                 next = next,
@@ -1286,11 +1402,16 @@ class MainActivity : ComponentActivity() {
                                 viewModel.guideStore.addRecent(liveChannel.id)
                             }
                             val channelConfig = configsById[liveChannel.sourceId]
+                            val liveUrl by playerManager.playingUrl.collectAsState()
+                            val liveVlc = liveUrl?.takeIf { vlcInstalled && Vlc.canOpen(channelConfig?.type, it) }
+                                ?.let { url -> { openInVlc(url, liveChannel.name, 0, null) } }
+                            VlcFallback(liveVlc, liveUrl, vlcFallback, playerManager)
                             PlayerScreen(
                                 subtitleAppearance = subtitleAppearance,
                                 channel = liveChannel,
                                 channels = visibleChannels,
                                 playerManager = playerManager,
+                                onOpenInVlc = liveVlc,
                                 categoryOrder = categoryOrder,
                                 streamAuths = streamAuths,
                                 userAgent = channelConfig?.playerUserAgent,
@@ -1652,9 +1773,30 @@ class MainActivity : ComponentActivity() {
 
     // Movies and episodes already sent to the Trakt history in this run (the position is reported every few seconds)
     private val traktSent = java.util.Collections.synchronizedSet(HashSet<String>())
+    private val simklSent = java.util.Collections.synchronizedSet(HashSet<String>())
 
     // Android 13+: the reminders need the notifications, asked for when the first one is set
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    // A movie or an episode opened in VLC (its progress key and title): where VLC stopped is kept as its progress
+    private var vlcVod: Pair<String, String>? = null
+    private val vlcLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val target = vlcVod ?: return@registerForActivityResult
+        vlcVod = null
+        val (position, duration) = Vlc.result(result.data) ?: return@registerForActivityResult
+        lifecycleScope.launch(Dispatchers.IO) { viewModel.configRepository.vodStore.saveProgress(target.first, target.second, position, duration) }
+    }
+
+    /** Plays [url] in VLC from [positionMs]; [vod]: the progress key and title of a movie or an episode. */
+    private fun openInVlc(url: String, title: String, positionMs: Long, vod: Pair<String, String>?) {
+        vlcVod = vod
+        playerManager.stop()
+        try {
+            vlcLauncher.launch(Vlc.intent(url, title, positionMs))
+        } catch (e: android.content.ActivityNotFoundException) {
+            vlcVod = null
+        }
+    }
 
     /** The system page where the user allows Télé the exact alarms (Android 12+), when the TV has it. */
     private fun openExactAlarmsSettings() {
@@ -1695,12 +1837,18 @@ class MainActivity : ComponentActivity() {
         insetPlayer.resume()
     }
 
-    // The system lacks memory: the movies and series library (tens of MB) goes first, read again from the
-    // device at the next opening; never while it is on screen
+    // The system lacks memory: what is built again at once goes first (decoded images, prepared tabs and sheets),
+    // then the movies and series library (tens of MB), read again from the device at the next opening, never
+    // while it is on screen. On a device with a small heap the library also goes as soon as the app is left
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && !vodShown) viewModel.vod.release()
+        val action = MemoryTrim.of(level, MemoryBudget.current, vodShown)
+        if (action.caches) {
+            coil.Coil.imageLoader(this).memoryCache?.clear()
+            viewModel.vod.trimCaches()
+        }
+        if (action.library) viewModel.vod.release()
     }
 
     override fun onDestroy() {
@@ -1728,3 +1876,20 @@ private fun openTrailer(context: Context, youtubeKey: String) {
         }
     }
 }
+
+/**
+ * The setting "open in VLC when playback fails" on: a stream that fails (after the retries of the player) opens in
+ * VLC by itself, once per stream.
+ */
+@Composable
+private fun VlcFallback(open: (() -> Unit)?, url: String?, enabled: Boolean, player: TvPlayerManager) {
+    val failed = player.error.collectAsState().value != null
+    val tried = remember { mutableSetOf<String>() }
+    LaunchedEffect(failed, url, enabled) {
+        if (!enabled || !failed || open == null || url == null || !tried.add(url)) return@LaunchedEffect
+        delay(VLC_FALLBACK_DELAY_MS)
+        open()
+    }
+}
+
+private const val VLC_FALLBACK_DELAY_MS = 1_500L

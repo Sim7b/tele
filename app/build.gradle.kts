@@ -146,6 +146,8 @@ dependencies {
 
     // HTTP Client (OkHttp for resilient IPTV streams)
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
+    // DNS over HTTPS (Settings → Playback → DNS): same project and version as OkHttp
+    implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:5.5.1")
     // TLS 1.3 on Android 9 and older (their system TLS stops at 1.2), see TlsCompat
     implementation("org.conscrypt:conscrypt-android:2.9.0")
 

@@ -26,6 +26,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -37,7 +40,9 @@ import java.util.concurrent.ConcurrentHashMap
  * them: tens of thousands of titles), whether sources are still loading, the first source error.
  */
 data class VodLibraryState(
+    // Titles shown (the display filters applied), and [all] of them (the sheets, the TMDB index)
     val titles: List<VodTitle> = emptyList(),
+    val all: List<VodTitle> = titles,
     val byKey: Map<String, VodTitle> = emptyMap(),
     val featured: VodTitle? = null,
     val loading: Boolean = false,
@@ -93,7 +98,7 @@ class VodRepository(
     /** The facts of the servers given to the library titles (the TMDB index of the TV, without TMDB requests). */
     private suspend fun applyServerFacts() {
         if (serverFacts.isEmpty()) return
-        val titles = _library.value.titles
+        val titles = _library.value.all
         if (titles.isEmpty()) return
         withContext(Dispatchers.IO) { index.importServerFacts(titles, HashMap(serverFacts)) }
     }
@@ -289,7 +294,7 @@ class VodRepository(
 
     // Sheets already built (a few dozen: users go back and forth between a sheet and the library)
     private val details = object : LinkedHashMap<String, VodDetails>(32, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, VodDetails>?) = size > MAX_DETAILS
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, VodDetails>?) = size > io.github.sim7b.tele.data.model.MemoryBudget.current.details
     }
 
     /** Loads the library of the enabled sources (their chosen categories), if not done yet for them. */
@@ -330,6 +335,16 @@ class VodRepository(
      * Frees the library (tens of MB for 50,000 titles) once the movies and series screens are left for a
      * while; the next opening reads the catalogs saved on the device again.
      */
+    /**
+     * The system lacks memory: what can be built again at once goes (prepared tabs, built sheets, the matching of
+     * the rankings), the library stays.
+     */
+    fun trimCaches() {
+        synchronized(browseLock) { browseViews.clear() }
+        synchronized(details) { details.clear() }
+        builtMatcher = null
+    }
+
     fun release() {
         loadJob?.cancel()
         loadJob = null
@@ -341,6 +356,7 @@ class VodRepository(
         catalogStamps.clear()
         keptLibrary = null
         builtFrom = null
+        VodShared.clear()
         errors.clear()
         synchronized(details) { details.clear() }
         _library.value = VodLibraryState()
@@ -482,7 +498,7 @@ class VodRepository(
         indexJob?.cancel()
         // Ultra light: no TMDB index in the background (the facts already kept, and the ones of the server, stay)
         if (io.github.sim7b.tele.data.model.UltraLight.active) return
-        val titles = _library.value.titles
+        val titles = _library.value.all
         indexJob = scope.launch { index.index(titles, key) }
     }
 
@@ -676,7 +692,7 @@ class VodRepository(
      * this TV (in my list or being watched); the rows of the home are made again when it changed.
      */
     private suspend fun refreshFresh(config: SourceConfig) {
-        val titles = _library.value.titles
+        val titles = _library.value.all
         if (titles.isEmpty()) return
         val store = settings.vodStore
         val followedKeys = store.myList.value.toHashSet().apply { store.progress.value.values.forEach { add(it.titleKey) } }
@@ -725,7 +741,7 @@ class VodRepository(
             _serverPopular.value = emptyList()
             return
         }
-        val titles = _library.value.titles
+        val titles = _library.value.all
         _serverPopular.value = withContext(Dispatchers.Default) {
             val rank = wanted.associate { it.first to it.second }
             val found = HashMap<String, Int>()
@@ -755,6 +771,7 @@ class VodRepository(
                 error = order.firstNotNullOfOrNull { errors[it] },
                 loaded = !loading || _library.value.titles.isNotEmpty()
             )
+            refilter()
             return
         }
         // The library kept on the device for these very catalogs: not built again
@@ -763,23 +780,35 @@ class VodRepository(
             ?.let { if (ids.isEmpty()) it else it + "|t" + ids.hashCode() }
         val kept = keptLibrary?.takeIf { signature != null && it.first == signature }?.second
         val buildStart = SystemClock.elapsedRealtime()
-        val (titles, byKey, featured) = withContext(Dispatchers.Default) {
+        val filterKey = shownFilterKey()
+        val (titles, byKey, shown) = withContext(Dispatchers.Default) {
             val titles = kept ?: VodLibrary.build(sources.flatten(), measured, ids).let { all ->
                 if (hideTheater) all.filterNot { VodDisplay.isTheaterCopy(it) } else all
             }
-            Triple(titles, titles.associateBy { it.key }, VodRows.featured(titles))
+            Triple(titles, titles.associateBy { it.key }, shownOf(titles))
         }
+        val featured = withContext(Dispatchers.Default) { VodRows.featured(shown) }
+        shownKey = filterKey
         if (kept == null) {
             lastBuildMs = SystemClock.elapsedRealtime() - buildStart
             Log.i(TAG, "Library of ${titles.size} titles built in $lastBuildMs ms")
             if (signature != null) keepLibrary(signature, titles)
         }
-        builtFrom = sources to hideTheater
+        // The library read from the device has its own copies of the entries the catalogs also hold (tens of
+        // MB for a large account): the catalogs take the library's ones, theirs go
+        val shared = if (kept == null) sources else withContext(Dispatchers.Default) { VodLibrary.shareEntries(kept, sources) }
+        if (kept != null) {
+            order.forEachIndexed { index, id ->
+                catalogs.computeIfPresent(id) { _, list -> if (list === sources[index]) shared[index] else list }
+            }
+        }
+        builtFrom = shared to hideTheater
         builtMeasured = measured
         builtTmdbIds = ids
         val popularStale = popularIds.isNotEmpty()
         _library.value = VodLibraryState(
-            titles = titles,
+            titles = shown,
+            all = titles,
             byKey = byKey,
             featured = featured,
             loading = loading,
@@ -834,9 +863,13 @@ class VodRepository(
         }
         if (signature == null || titles.isNullOrEmpty() || _library.value.titles.isNotEmpty()) return
         keptLibrary = signature to titles
-        val (byKey, featured) = withContext(Dispatchers.Default) { titles.associateBy { it.key } to VodRows.featured(titles) }
+        val filterKey = shownFilterKey()
+        val (byKey, shown) = withContext(Dispatchers.Default) { titles.associateBy { it.key } to shownOf(titles) }
+        val featured = withContext(Dispatchers.Default) { VodRows.featured(shown) }
+        shownKey = filterKey
         _library.value = VodLibraryState(
-            titles = titles,
+            titles = shown,
+            all = titles,
             byKey = byKey,
             featured = featured,
             loading = true,
@@ -852,8 +885,16 @@ class VodRepository(
 
     // Matching of the TMDB rankings with the library (a second on a TV): kept for the same titles, rankings
     // and index version, prepared in the background so that the home opens with its rows
-    private var matcherFor: Triple<List<VodTitle>, Map<Ranking, List<RankedItem>>, Int>? = null
-    private var matcherValue: VodRankings.Matcher? = null
+    private class BuiltMatcher(
+        val titles: List<VodTitle>,
+        val rankings: Map<Ranking, List<RankedItem>>,
+        val version: Int,
+        val matcher: VodRankings.Matcher
+    )
+
+    // One reference: dropped at once with what it was built for (see forgetOtherLibraries)
+    @Volatile
+    private var builtMatcher: BuiltMatcher? = null
 
     /** Rows of the home last built: shown at once when the home opens again, then updated. */
     @Volatile
@@ -861,6 +902,10 @@ class VodRepository(
 
     // What [lastRows] were built from: built again only when one of them changed
     private var lastRowsInputs: RowsInputs? = null
+
+    // Its own lock, held a moment: [matcher] keeps the one of the repository for seconds while it matches the
+    // rankings, and the screens ask for the rows on the main thread (a TV froze, then Android closed the app)
+    private val rowsLock = Any()
 
     // The library and the rankings compared by identity (tens of thousands of titles), the rest by value (small)
     private class RowsInputs(val titles: List<VodTitle>, val rankings: Map<Ranking, List<RankedItem>>, val rest: List<Any?>) {
@@ -871,6 +916,30 @@ class VodRepository(
      * Rows of the home for the current library: the ones last built when nothing changed since (opening the
      * movies or series again, back from a sheet), else built off the main thread and kept.
      */
+    // The title watched last and the titles recommended after it (looked up once per title, in the background)
+    @Volatile
+    private var becauseWatched: Pair<String, List<String>>? = null
+    private val _becauseVersion = MutableStateFlow(0)
+    /** Changes once the recommendations after the title watched last are found: the home builds its rows again. */
+    val becauseVersion: StateFlow<Int> = _becauseVersion.asStateFlow()
+    private var becauseJob: Job? = null
+
+    private fun refreshBecauseWatched(progress: Map<String, VodProgress>) {
+        val key = VodRows.lastWatched(progress) ?: return
+        if (becauseWatched?.first == key || becauseJob?.isActive == true) return
+        val title = _library.value.byKey[key] ?: return
+        becauseJob = scope.launch {
+            val related = try {
+                related(title)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                emptyList()
+            }
+            becauseWatched = key to related.map { it.key }
+            _becauseVersion.value++
+        }
+    }
+
     suspend fun rows(
         progress: Map<String, VodProgress>,
         myList: List<String>,
@@ -882,12 +951,14 @@ class VodRepository(
         val popular = _serverPopular.value
         val added = serverAdded
         val episodes = newEpisodes
-        val inputs = RowsInputs(titles, rankings, listOf(progress, myList, collections, hidden, index.version.value, popular, added, episodes))
-        synchronized(this) { if (lastRowsInputs?.same(inputs) == true) return lastRows }
+        if (VodRow.Kind.BECAUSE_WATCHED !in hidden) refreshBecauseWatched(progress)
+        val because = becauseWatched
+        val inputs = RowsInputs(titles, rankings, listOf(progress, myList, collections, hidden, index.version.value, popular, added, episodes, because))
+        synchronized(rowsLock) { if (lastRowsInputs?.same(inputs) == true) return lastRows }
         return withContext(Dispatchers.Default) {
-            VodRows.build(titles, progress, myList, collections, rankings, matcher(titles, rankings), hidden, popular, added, episodes)
+            VodRows.build(titles, progress, myList, collections, rankings, matcher(titles, rankings), hidden, popular, added, episodes, because)
                 .also { built ->
-                    synchronized(this@VodRepository) {
+                    synchronized(rowsLock) {
                         lastRows = built
                         lastRowsInputs = inputs
                     }
@@ -906,9 +977,63 @@ class VodRepository(
 
     private val browseLock = Any()
     private val browseViews = object : LinkedHashMap<BrowseKey, VodBrowseView>(8, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<BrowseKey, VodBrowseView>?) = size > MAX_BROWSE_VIEWS
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<BrowseKey, VodBrowseView>?) = size > io.github.sim7b.tele.data.model.MemoryBudget.current.browseViews
     }
     private val browsePending = HashMap<BrowseKey, Deferred<VodBrowseView>>()
+
+    // What the titles shown were filtered with: the TMDB setting, and the index version when it is on
+    @Volatile
+    private var shownKey: Pair<Boolean, Int>? = null
+
+    private fun shownFilterKey(): Pair<Boolean, Int> {
+        val tmdbOnly = settings.vodDisplay.value.tmdbOnly
+        return tmdbOnly to if (tmdbOnly) index.version.value else 0
+    }
+
+    private fun shownOf(all: List<VodTitle>): List<VodTitle> =
+        if (!settings.vodDisplay.value.tmdbOnly) all else all.filter { VodDisplay.isKnownToTmdb(it) { key -> index.facts(key) } }
+
+    /**
+     * The titles shown filtered again (the TMDB setting changed, or the index found more titles); the same list
+     * kept when nothing changed, so that the rows and tabs prepared for it stay.
+     */
+    private suspend fun refilter() {
+        val key = shownFilterKey()
+        if (key == shownKey) return
+        val state = _library.value
+        val all = state.all
+        if (all.isEmpty()) return
+        val shown = withContext(Dispatchers.Default) { shownOf(all) }
+        shownKey = key
+        // Filtering only removes titles: as many as before, the same ones
+        if (shown.size == state.titles.size) return
+        val featured = withContext(Dispatchers.Default) { VodRows.featured(shown) }
+        if (_library.value.all !== all) return
+        _library.value = _library.value.copy(titles = shown, featured = featured)
+    }
+
+    init {
+        // The index finds the TMDB ids of more titles as it goes: shown once it settles
+        scope.launch {
+            index.version.collectLatest {
+                delay(REFILTER_DELAY_MS)
+                refilter()
+            }
+        }
+        // A library loaded again: the rows, tabs and matching built for the one before are dropped at once, else
+        // both libraries stay in memory a while (tens of thousands of titles each: a TV ran out of memory)
+        scope.launch {
+            _library.map { it.titles }.distinctUntilChanged { old, new -> old === new }.collect { titles -> forgetOtherLibraries(titles) }
+        }
+    }
+
+    private fun forgetOtherLibraries(titles: List<VodTitle>) {
+        synchronized(rowsLock) { if (lastRowsInputs?.titles !== titles) lastRowsInputs = null }
+        synchronized(browseLock) { browseViews.keys.removeAll { it.titles !== titles } }
+        // Not the lock of [matcher] (held for seconds while it matches): at worst a matcher just built for the new
+        // library is dropped and built again
+        if (builtMatcher?.titles !== titles) builtMatcher = null
+    }
 
     private fun browseKey(kind: VodKind, filter: VodFilter) = BrowseKey(_library.value.titles, kind, filter, index.version.value)
 
@@ -950,13 +1075,10 @@ class VodRepository(
     fun matcher(titles: List<VodTitle>, rankings: Map<Ranking, List<RankedItem>>): VodRankings.Matcher? {
         if (rankings.isEmpty() || titles.isEmpty()) return null
         val version = index.version.value
-        matcherFor?.let { (builtTitles, builtRankings, builtVersion) ->
-            if (builtTitles === titles && builtRankings === rankings && builtVersion == version) return matcherValue
+        builtMatcher?.let { built ->
+            if (built.titles === titles && built.rankings === rankings && built.version == version) return built.matcher
         }
-        return VodRankings.Matcher(titles, index.all()).also {
-            matcherFor = Triple(titles, rankings, version)
-            matcherValue = it
-        }
+        return VodRankings.Matcher(titles, index.all()).also { builtMatcher = BuiltMatcher(titles, rankings, version, it) }
     }
 
     /** Prepares the matching and the rows of the home off the main thread (after a load, new rankings). */
@@ -1127,9 +1249,6 @@ class VodRepository(
         // Titles added a little before the last load are asked again: the clocks of the TV and the server differ
         private const val ADDED_MARGIN_MS = 60 * 60 * 1000L
         private const val DETAILS_TIMEOUT_MS = 15_000L
-        private const val MAX_DETAILS = 40
-        // Tabs kept: movies and series, with a few filters each
-        private const val MAX_BROWSE_VIEWS = 8
         private const val MAX_POSTERS = 3_000
         // Sheets kept on the device: shown up to a week, built again in the background past a day
         private const val DETAILS_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000L
@@ -1147,6 +1266,7 @@ class VodRepository(
             return "${BuildConfig.VERSION_CODE}|$hideTheater|" + parts.joinToString(",")
         }
         private const val MIN_DURATION_SECS = 300
+        private const val REFILTER_DELAY_MS = 3_000L
         private const val RANKINGS_MAX_AGE_MS = 6 * 60 * 60 * 1000L
 
         /**

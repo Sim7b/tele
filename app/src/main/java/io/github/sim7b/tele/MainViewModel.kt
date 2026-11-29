@@ -20,6 +20,7 @@ import io.github.sim7b.tele.data.epg.Catchup
 import io.github.sim7b.tele.data.epg.EpgResolver
 import io.github.sim7b.tele.data.failure
 import io.github.sim7b.tele.data.model.CategoryMode
+import io.github.sim7b.tele.data.model.GuideScope
 import io.github.sim7b.tele.data.model.Categories
 import io.github.sim7b.tele.data.model.Channel
 import io.github.sim7b.tele.data.model.DispatcharrEpgChannel
@@ -58,6 +59,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -201,6 +204,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch(Dispatchers.IO) { configRepository.vodStore.load() }
+        // The phones paired for the remote are served while the app runs
+        viewModelScope.launch(Dispatchers.IO) { io.github.sim7b.tele.data.remotecontrol.RemoteControl.init(application, configRepository) }
         viewModelScope.launch {
             configRepository.enabledConfigs.collect { configs -> syncSources(configs) }
         }
@@ -212,6 +217,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 DisplayInput(channels, renames, mode, bouquet, configs, favorites)
             }.collectLatest { input ->
                 _displayChannels.value = withContext(Dispatchers.Default) { buildDisplay(input) }
+            }
+        }
+        // A category shown again: its guide is loaded (the ones of the hidden categories are not)
+        viewModelScope.launch {
+            configRepository.hiddenGroups.drop(1).collectLatest {
+                delay(GUIDE_SCOPE_DELAY_MS)
+                sources.forEach { reloadGuide(it) }
             }
         }
         viewModelScope.launch {
@@ -662,6 +674,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         previous.filter { old -> next.none { it === old } }.forEach { it.job?.cancel() }
         sources = next
         streamsCache.clear()
+        // Fanart.tv artwork through the plugin of a Dispatcharr server (its key stays there)
+        val dispatcharrClients = next.mapNotNull { it.dispatcharr }
+        io.github.sim7b.tele.data.remote.Fanart.server = if (dispatcharrClients.isEmpty()) null else { kind, id, language ->
+            dispatcharrClients.firstNotNullOfOrNull { it.getArtwork(kind, id, language) }
+        }
         _userName.value = savedUserName(configs)
 
         slotsJob?.cancel()
@@ -742,11 +759,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * XMLTV guide of an Xtream / M3U [source], downloaded again only when it changed since the cached one.
      * A guide that failed to download does not erase the previous one.
      */
+    /** [channels] of a source whose guide is loaded: not the ones of the hidden categories (see GuideScope). */
+    private suspend fun guideChannels(channels: List<Channel>): List<Channel> {
+        val hidden = configRepository.hiddenGroups.value
+        if (hidden.isEmpty() || channels.isEmpty()) return channels
+        // The categories come from the display built from the channels: waited for a moment on a first load
+        val display = withTimeoutOrNull(DISPLAY_WAIT_MS) { _displayChannels.first { it.isNotEmpty() } } ?: return channels
+        val favorites = configRepository.favoriteIds.value
+        return withContext(Dispatchers.Default) { GuideScope.visible(channels, display, hidden, favorites) }
+    }
+
     private suspend fun loadGuide(source: LoadedSource): ChannelGuide {
         val id = source.config.id
         val previous = source.guideCache ?: withContext(Dispatchers.IO) { cachedGuide(id) }
         val pastWindow = if (source.channels.any { it.catchupDays > 0 }) Catchup.GUIDE_PAST_WINDOW_MS else GuideLoader.PAST_WINDOW_MS
-        val guide = GuideLoader.load(source.guideUrls, source.channels, userAgent(source.config), previous, pastWindow)
+        val guide = GuideLoader.load(source.guideUrls, guideChannels(source.channels), userAgent(source.config), previous, pastWindow)
         if (guide.programs.isNotEmpty() || guide.error == null) source.programs = guide.programs
         guide.cache?.let { cache ->
             source.guideCache = cache
@@ -800,7 +827,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             source.programs = if (epgResult.isFailure && nowNext.isNotEmpty()) {
                 nowNext
             } else {
-                matchDispatcharrGuide(channels, epgResult.getOrNull().orEmpty(), client)
+                matchDispatcharrGuide(guideChannels(channels), epgResult.getOrNull().orEmpty(), client)
             }
             source.channels = channels
             source.error = epgResult.exceptionOrNull()?.let { UiText.Res(R.string.error_guide_unavailable, it.toUiText()) }
@@ -831,6 +858,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         result.onSuccess { loaded ->
             loaded.userName?.let { displayFirstName(null, it) }?.let { saveUserName(config, it) }
+            io.github.sim7b.tele.data.model.Subscriptions.set(config.id, loaded.subscription)
             source.guideUrls = loaded.guideUrls
             // The guide already loaded for this source stays shown while the new one downloads
             source.channels = withContext(Dispatchers.Default) { loaded.channels.map { it.copy(sourceId = config.id) } }
@@ -869,7 +897,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val now = System.currentTimeMillis()
                 val artworkDeferred = async { client.getProgramArtwork(now, now + ARTWORK_WINDOW_MS) }
                 client.getEpgGrid().onSuccess { epg ->
-                    source.programs = matchDispatcharrGuide(source.channels, epg, client)
+                    source.programs = matchDispatcharrGuide(guideChannels(source.channels), epg, client)
                 }
                 applyArtwork(source, artworkDeferred.await())
             } else {
@@ -1059,6 +1087,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         private const val SPORT_REFRESH_MS = 10 * 60_000L
         private const val SPORT_LIVE_REFRESH_MS = 2 * 60_000L
         private const val EPG_TICK_MS = 30_000L
+        private const val DISPLAY_WAIT_MS = 5_000L
+        private const val GUIDE_SCOPE_DELAY_MS = 3_000L
         private const val ARTWORK_WINDOW_MS = 4 * 60 * 60 * 1000L
         private const val ARTWORK_REFRESH_TICKS = 120 // every hour
         private const val GUIDE_RELOAD_TICKS = 720 // every 6 hours

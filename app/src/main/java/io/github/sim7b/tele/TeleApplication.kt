@@ -34,12 +34,12 @@ class TeleApplication : Application(), ImageLoaderFactory {
         // The light posters of the Télé API plugin fall back to the images of Dispatcharr
         .okHttpClient { HttpClients.base.newBuilder().addInterceptor(PosterFallback).build() }
         .respectCacheHeaders(false)
-        // Small devices: images in half the memory, and a smaller share of the memory for them
+        // The decoded images take a share of the heap that follows the memory of the device (MemoryBudget), in half
+        // the memory on the small ones
         .apply {
-            if (io.github.sim7b.tele.ui.components.Device.isLowEnd) {
-                allowRgb565(true)
-                memoryCache { coil.memory.MemoryCache.Builder(this@TeleApplication).maxSizePercent(LOW_END_IMAGE_MEMORY).build() }
-            }
+            val budget = io.github.sim7b.tele.data.model.MemoryBudget.current
+            allowRgb565(budget.compactImages)
+            memoryCache { coil.memory.MemoryCache.Builder(this@TeleApplication).maxSizePercent(budget.imageShare).build() }
         }
         .diskCache {
             val dir = cacheDir.resolve("images")
@@ -51,6 +51,3 @@ class TeleApplication : Application(), ImageLoaderFactory {
         }
         .build()
 }
-
-// Share of the app memory for the images on a small device (Coil takes a quarter by default)
-private const val LOW_END_IMAGE_MEMORY = 0.12

@@ -163,7 +163,7 @@ class InfoView(TeleView):
                 "plugin": PLUGIN_KEY,
                 "version": core.PLUGIN_VERSION,
                 "api": core.API_VERSION,
-                "features": list(FEATURES) + (["subtitles"] if vault.opensubtitles_key() else [])
+                "features": list(FEATURES) + (["subtitles"] if vault.opensubtitles_key() else []) + (["fanart"] if vault.fanart_key() else [])
                 + (["vod_posters"] if _posters_available() else [])
                 + (["vod_related"] if vault.tmdb_key() else [])
                 # The streams of each channel kept in order on the server: the TVs play the channel as it is
@@ -1022,6 +1022,48 @@ class AdminSportsDbView(AdminView):
         vault.set_sportsdb_key(key)
         logger.info("Télé API: TheSportsDB key set by an admin")
         return Response({"api": core.API_VERSION, "key_set": True})
+
+
+class AdminFanartView(AdminView):
+    """Fanart.tv key of the plugin (logos and HD backdrops for the TVs): GET whether one is set (never the key); POST
+    {"key"} sets it after Fanart.tv accepted it, {"key": null} removes it."""
+
+    def get(self, request):
+        return Response({"api": core.API_VERSION, "key_set": vault.fanart_key() is not None})
+
+    def post(self, request):
+        from . import fanart
+
+        body = request.data if isinstance(request.data, dict) else {}
+        key = body.get("key")
+        if key is None:
+            vault.set_fanart_key(None)
+            return Response({"api": core.API_VERSION, "key_set": False})
+        key = (core.to_text(key) or "").strip()
+        if not 16 <= len(key) <= 128 or not re.fullmatch(r"[A-Za-z0-9_-]+", key):
+            return Response({"error": "invalid_key"}, status=status.HTTP_400_BAD_REQUEST)
+        if not fanart.test_key(key):
+            return Response({"error": "key_refused"}, status=status.HTTP_400_BAD_REQUEST)
+        vault.set_fanart_key(key)
+        logger.info("Télé API: Fanart.tv key set by an admin")
+        return Response({"api": core.API_VERSION, "key_set": True})
+
+
+class ArtworkView(TeleView):
+    """Logo and HD backdrop of a movie or a series from Fanart.tv (fanart.py): ?kind=movie|series&tmdb=ID&lang=fr
+    gives {"logo", "backdrop"} (null when none); 404 without a Fanart.tv key on the plugin."""
+
+    def get(self, request):
+        from . import fanart
+
+        if not vault.fanart_key():
+            return Response({"error": "not_enabled"}, status=status.HTTP_404_NOT_FOUND)
+        kind = core.to_text(request.query_params.get("kind")) or ""
+        tmdb_id = core.to_text(request.query_params.get("tmdb")) or ""
+        language = (core.to_text(request.query_params.get("lang")) or "en").lower()[:2]
+        if kind not in ("movie", "series") or not re.fullmatch(r"\d{1,10}", tmdb_id) or not re.fullmatch(r"[a-z]{2}", language):
+            return Response({"error": "invalid_request"}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({"api": core.API_VERSION, **fanart.artwork(data.redis_client(), kind, tmdb_id, language)})
 
 
 class AdminCategoriesView(AdminView):

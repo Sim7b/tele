@@ -64,6 +64,6 @@ class DispatcharrGroupsTest {
         assertTrue(VodRows.build(titles, emptyMap(), emptyList()).none { it.kind == VodRow.Kind.SERVER_POPULAR })
         // The rows kept on the device store the position of their kind: the new kinds come after the former ones
         assertEquals(16, VodRow.Kind.SERVER_POPULAR.ordinal)
-        assertEquals(listOf(VodRow.Kind.SERVER_ADDED, VodRow.Kind.NEW_EPISODES), VodRow.Kind.entries.drop(17))
+        assertEquals(listOf(VodRow.Kind.SERVER_ADDED, VodRow.Kind.NEW_EPISODES, VodRow.Kind.BECAUSE_WATCHED), VodRow.Kind.entries.drop(17))
     }
 }

@@ -419,6 +419,20 @@
           </div>
         </details>
       </section>
+      <section class="card">
+        <details class="key" id="fanart-box">
+          <summary><h2>Fanart.tv</h2><span class="state" id="fanart-state">No key (optional)</span></summary>
+          <div>
+            <div class="muted small">Official logos and HD backdrops of the movies and series for the TVs, kept a week (series through their TVDB id, given by the TMDB key above). The key stays on the server; each TV chooses whether Fanart.tv or TMDB comes first. Key: fanart.tv → profile → API key.</div>
+            <form id="fanart-form" class="row" autocomplete="off">
+              <label for="fanart-key" class="muted small">API key</label>
+              <input id="fanart-key" type="password" autocomplete="new-password" spellcheck="false" style="width:320px">
+              <button class="primary" type="submit">Save</button>
+              <button class="danger" type="button" id="fanart-remove">Remove</button>
+            </form>
+          </div>
+        </details>
+      </section>
     </div>
 
     <!-- Statistics -->
@@ -1362,6 +1376,23 @@
     if (!window.confirm("Remove the TheSportsDB key? The free key is used again.")) return;
     post("admin/sportsdb/", { key: null }).then(function () { say("Key removed"); return loadSportsDb(); }).catch(fail("Not done"));
   });
+  function showFanart(data) {
+    $("fanart-state").textContent = data.key_set ? "Key saved ✓" : "No key (optional)";
+    $("fanart-remove").disabled = !data.key_set;
+  }
+  function loadFanart() { return call("admin/fanart/").then(showFanart).catch(function () {}); }
+  $("fanart-form").addEventListener("submit", function (event) {
+    event.preventDefault();
+    var input = $("fanart-key"), key = input.value.trim();
+    if (!key) return;
+    post("admin/fanart/", { key: key }).then(function () {
+      input.value = ""; $("fanart-box").open = false; say("Fanart.tv key saved"); return loadFanart();
+    }).catch(function () { say("Fanart.tv refused this key"); });
+  });
+  $("fanart-remove").addEventListener("click", function () {
+    if (!window.confirm("Remove the Fanart.tv key? The TVs go back to TMDB only.")) return;
+    post("admin/fanart/", { key: null }).then(function () { say("Key removed"); return loadFanart(); }).catch(fail("Not done"));
+  });
   function loadSubtitles() { return call("admin/subtitles/").then(showSubtitles).catch(function () {}); }
   $("os-key-form").addEventListener("submit", function (event) {
     event.preventDefault();
@@ -1500,6 +1531,7 @@
         loadSubtitles(),
         loadIntroDb(),
         loadSportsDb(),
+        loadFanart(),
         loadCategories()
       ]);
     }).catch(function (error) {

@@ -60,6 +60,16 @@
         <item quantity="one">Connection successful · %1$d channel found</item>
         <item quantity="other">Connection successful · %1$d channels found</item>
     </plurals>
+    <string name="settings_subscription_ends">Subscription until %1$s</string>
+    <string name="settings_subscription_unlimited">Subscription without end date</string>
+    <plurals name="settings_subscription_connections">
+        <item quantity="one">%1$d / %2$d connection</item>
+        <item quantity="other">%1$d / %2$d connections</item>
+    </plurals>
+    <plurals name="settings_subscription_days_left">
+        <item quantity="one">%d day left</item>
+        <item quantity="other">%d days left</item>
+    </plurals>
     <string name="test_xtream_account_active">Active account</string>
     <string name="test_xtream_expires">expires on %1$s</string>
     <plurals name="test_xtream_max_connections">
@@ -463,6 +473,14 @@
 
     <!-- Home channel preview -->
     <string name="settings_preview_title">Channel preview</string>
+    <string name="settings_start_screen_title">Start screen</string>
+    <string name="settings_start_screen_description">The screen the app opens on</string>
+    <string name="settings_start_home">Home</string>
+    <string name="settings_start_last_channel">Last channel watched</string>
+    <string name="settings_start_guide">Guide</string>
+    <string name="settings_start_movies">Movies</string>
+    <string name="settings_start_series">Series</string>
+    <string name="settings_start_last_section">Last screen used</string>
     <string name="settings_match_frame_rate">Match the screen to the video</string>
     <string name="settings_match_frame_rate_description">Switches the screen to 50 Hz for the European channels and 24 Hz for movies: smooth movements (the screen may go black a second)</string>
     <string name="settings_audio_passthrough">Dolby sound to the amplifier</string>
@@ -723,6 +741,10 @@
         <item quantity="one">%d episode</item>
         <item quantity="other">%d episodes</item>
     </plurals>
+    <plurals name="vod_sources">
+        <item quantity="one">%d source</item>
+        <item quantity="other">%d sources</item>
+    </plurals>
     <plurals name="vod_versions">
         <item quantity="one">%d file</item>
         <item quantity="other">%d files</item>
@@ -801,6 +823,8 @@
     <string name="vod_filter_studio">Studio</string>
     <string name="vod_filter_genre">Genre</string>
     <string name="vod_filter_decade">Year</string>
+    <string name="vod_filter_rating">Rating</string>
+    <string name="vod_rating_at_least">%1$d+ / 10</string>
     <string name="vod_filter_sort">Sort</string>
     <string name="vod_filter_any">All</string>
     <string name="vod_filter_clear">Clear the filters</string>
@@ -891,6 +915,8 @@
     <string name="settings_vod_poster_large">Large</string>
     <string name="settings_vod_theater_title">Theater recordings</string>
     <string name="settings_vod_theater_description">Movies recorded in a theater (CAM, TS, screener): poor picture and sound</string>
+    <string name="settings_vod_tmdb_only_title">TMDB titles only</string>
+    <string name="settings_vod_tmdb_only_description">Only the movies and series recognized by TMDB, with their poster, summary and rating. The others show up once recognized</string>
     <string name="settings_vod_defaults_title">Default filters</string>
     <string name="settings_vod_defaults_description">Applied when the Movies and Series tabs open</string>
     <string name="settings_vod_default_country">Country</string>
@@ -1016,4 +1042,85 @@
     <string name="settings_ultra_light_state_off">Off now (this device: %1$s GB of memory)</string>
     <string name="style_choice_ultra_light">Ultra light</string>
     <string name="style_choice_ultra_light_description">The classic style, lightened even more for the smallest boxes and sticks: no artwork (logos and posters stay), no preview, no timeshift, nothing in the background.</string>
+    <string name="remote_lang">en</string>
+    <string name="remote_title">Télé remote</string>
+    <string name="remote_tab_remote">Remote</string>
+    <string name="remote_tab_search">Search</string>
+    <string name="remote_tab_settings">Settings</string>
+    <string name="remote_tab_sources">Sources</string>
+    <string name="remote_nothing_playing">Nothing playing</string>
+    <string name="remote_app_closed">Télé is not open on the TV</string>
+    <string name="remote_search_hint">Channel, movie, series…</string>
+    <string name="remote_channels">Channels</string>
+    <string name="remote_titles">Movies and series</string>
+    <string name="remote_no_result">Nothing found</string>
+    <string name="remote_audio">Audio</string>
+    <string name="remote_subtitles">Subtitles</string>
+    <string name="remote_off">Off</string>
+    <string name="remote_volume">Volume</string>
+    <string name="remote_mute">Mute</string>
+    <string name="remote_categories">Channel categories shown</string>
+    <string name="remote_add_source">Add a source</string>
+    <string name="remote_edit">Edit</string>
+    <string name="remote_save">Save</string>
+    <string name="remote_cancel">Cancel</string>
+    <string name="remote_enabled">Enabled</string>
+    <string name="remote_source_type">Type</string>
+    <string name="remote_source_address">Server address or playlist link</string>
+    <string name="remote_keep_secret">Unchanged (kept on the TV)</string>
+    <string name="remote_saved">Saved</string>
+    <string name="remote_failed">Not saved</string>
+    <string name="remote_scan_again">Scan the QR code shown by the TV again: Settings → System → Phone remote.</string>
+    <string name="remote_picture_format">Picture format</string>
+    <string name="settings_remote_title">Phone remote</string>
+    <string name="settings_remote_description">Scan the QR code with a phone on the same network: its page controls the TV (what plays, remote, search) and changes its settings. Passwords and keys never leave the TV.</string>
+    <string name="settings_remote_scan">Scan with the phone camera. The code works for 10 minutes and pairs one phone.</string>
+    <string name="settings_remote_phones">Paired phones</string>
+    <string name="settings_remote_none">No phone paired</string>
+    <string name="settings_remote_revoke">Unpair</string>
+    <string name="settings_remote_offline">The TV is not on a local network</string>
+    <string name="settings_remote_address">Paired phones open %1$s</string>
+    <string name="settings_vlc_fallback">Open in VLC when playback fails</string>
+    <string name="settings_vlc_fallback_description">A stream the player cannot play (codec, format) opens in VLC by itself; otherwise Menu opens it there. Movies and series come back to where VLC stopped. Not for Dispatcharr streams.</string>
+    <string name="settings_vlc_missing">VLC is not installed on this device: install it from the store to use it</string>
+    <string name="player_vlc_hint">Menu: open in VLC</string>
+    <string name="player_open_vlc">Open in VLC</string>
+    <string name="settings_storage_title">Storage and memory</string>
+    <string name="settings_storage_description">What the app keeps on the device, and emptying the caches</string>
+    <string name="settings_storage_memory">Memory: %1$d of %2$d MB used by the app, device RAM %3$d MB. Free storage: %4$d MB. Emptied caches are downloaded again when needed.</string>
+    <string name="settings_storage_clear">Press OK to empty</string>
+    <string name="settings_storage_images">Images</string>
+    <string name="settings_storage_guides">Program guides</string>
+    <string name="settings_storage_channels">Channel lists</string>
+    <string name="settings_storage_vod">Movies and series catalogs</string>
+    <string name="settings_storage_timeshift">Live pause</string>
+    <string name="settings_storage_recordings">Recordings (deleted from the recordings screen)</string>
+    <string name="settings_buffer_auto">Automatic</string>
+    <string name="settings_buffer_auto_description">Sized from the memory of this device, one size larger when the live channels keep stalling</string>
+    <string name="vod_row_because_watched">Because you watched %1$s</string>
+    <string name="vod_row_because_watched_setting">Because you watched…</string>
+    <string name="settings_dns_title">DNS</string>
+    <string name="settings_dns_description">How the addresses of the servers are found. A DNS over HTTPS service gets around the blocks of some internet providers; when it does not answer, the one of the system is used.</string>
+    <string name="settings_dns_system">System</string>
+    <string name="settings_dns_cloudflare">Cloudflare (DNS over HTTPS)</string>
+    <string name="settings_dns_google">Google (DNS over HTTPS)</string>
+    <string name="settings_dns_quad9">Quad9 (DNS over HTTPS)</string>
+    <string name="settings_dns_custom">Custom service</string>
+    <string name="settings_dns_custom_url">DNS over HTTPS address</string>
+    <string name="settings_dns_invalid">An https:// address is needed</string>
+    <string name="settings_preview_sound">Preview with sound</string>
+    <string name="settings_preview_sound_description">The live picture of the focused channel (home, guide) plays with its sound</string>
+    <string name="settings_simkl_description">Simkl: the watchlist on the home and the movies and episodes watched to the end added to your history. Create an application on simkl.com (developer settings) and enter its client ID, then link your account.</string>
+    <string name="settings_simkl_id">Simkl client ID</string>
+    <string name="settings_simkl_id_dialog_title">Simkl client ID</string>
+    <string name="settings_simkl_dialog_hint">Client ID of your Simkl application</string>
+    <string name="settings_simkl_account">Simkl account</string>
+    <string name="settings_fanart_title">Fanart.tv key</string>
+    <string name="settings_fanart_description">Official logos and HD backdrops. Optional: a Dispatcharr server whose Télé API plugin has a Fanart.tv key gives them without one.</string>
+    <string name="settings_fanart_dialog_title">Fanart.tv key</string>
+    <string name="settings_fanart_dialog_hint">Personal API key of Fanart.tv</string>
+    <string name="settings_artwork_priority">Logos and backdrops</string>
+    <string name="settings_artwork_priority_description">The provider looked up first; the other one when it has none. Fanart.tv needs its key here or on the plugin.</string>
+    <string name="settings_artwork_tmdb_first">TMDB first</string>
+    <string name="settings_artwork_fanart_first">Fanart.tv first</string>
 </resources>

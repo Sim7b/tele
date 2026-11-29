@@ -8,6 +8,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import java.text.Collator
+import io.github.sim7b.tele.data.search.Fuzzy
 import java.text.Normalizer
 import java.util.Locale
 
@@ -24,10 +25,13 @@ data class VodFilter(
     val decade: Int? = null,
     val audio: String? = null,
     val subtitles: String? = null,
+    // Lowest rating out of 10 (TMDB, see VodBrowse.rating)
+    val minRating: Int? = null,
     val sort: VodSort = VodSort.POPULARITY
 ) {
     val active: Boolean
-        get() = countries.isNotEmpty() || studio != null || genre != null || decade != null || audio != null || subtitles != null
+        get() = countries.isNotEmpty() || studio != null || genre != null || decade != null || audio != null || subtitles != null ||
+            minRating != null
 }
 
 /** Values of each filter among the titles of a tab, with their number of titles, most frequent first. */
@@ -36,6 +40,8 @@ data class VodFilterOptions(
     val studios: List<Pair<Studio, Int>> = emptyList(),
     val genres: List<Pair<String, Int>> = emptyList(),
     val decades: List<Pair<Int, Int>> = emptyList(),
+    // Lowest ratings offered, with the number of titles rated at least as much
+    val ratings: List<Pair<Int, Int>> = emptyList(),
     val audio: List<Pair<String, Int>> = emptyList(),
     val subtitles: List<Pair<String, Int>> = emptyList()
 )
@@ -47,6 +53,7 @@ data class VodFilterOptions(
 object VodBrowse {
 
     private const val MAX_STUDIOS = 80
+    private val MIN_RATINGS = listOf(8, 7, 6, 5)
 
     fun filter(titles: List<VodTitle>, kind: VodKind, filter: VodFilter, facts: Map<String, TmdbFacts>, locale: Locale = Locale.getDefault()): List<VodTitle> {
         val kept = titles.filter { title ->
@@ -57,7 +64,8 @@ object VodBrowse {
                 (filter.subtitles == null || filter.subtitles in title.languages.subtitles) &&
                 (filter.studio == null || known?.studios?.any { it.id == filter.studio.id } == true) &&
                 (filter.genre == null || filter.genre in title.genres) &&
-                (filter.decade == null || title.year?.let { it / 10 * 10 } == filter.decade)
+                (filter.decade == null || title.year?.let { it / 10 * 10 } == filter.decade) &&
+                (filter.minRating == null || (rating(title, known) ?: 0.0) >= filter.minRating)
         }
         return sort(kept, filter.sort, facts, locale)
     }
@@ -179,6 +187,9 @@ object VodBrowse {
             studios = counted(ofKind.asSequence().flatMap { facts[it.key]?.studios.orEmpty() }).take(MAX_STUDIOS),
             genres = counted(ofKind.asSequence().flatMap { it.genres }),
             decades = counted(ofKind.asSequence().mapNotNull { title -> title.year?.let { it / 10 * 10 } }).sortedByDescending { it.first },
+            ratings = ofKind.mapNotNull { rating(it, facts[it.key]) }.let { rated ->
+                MIN_RATINGS.map { min -> min to rated.count { it >= min } }.filter { it.second > 0 }
+            },
             audio = counted(ofKind.asSequence().flatMap { it.languages.audio }),
             subtitles = counted(ofKind.asSequence().flatMap { it.languages.subtitles })
         )
@@ -206,14 +217,30 @@ object VodBrowse {
         val words = normalize(query).split(' ').filter { it.isNotEmpty() }
         if (words.isEmpty()) return emptyList()
         val start = " " + words.joinToString(" ")
-        return index.asSequence()
+        val exact = index.asSequence()
             .filter { (text, _) -> words.all { text.contains(" $it") } }
             .map { (text, title) -> Triple(title, text.startsWith(start), facts[title.key]?.popularity ?: title.rating ?: 0.0) }
             .sortedWith(compareByDescending<Triple<VodTitle, Boolean, Double>> { it.second }.thenByDescending { it.third })
             .take(limit)
             .map { it.first }
             .toList()
+        if (exact.size >= FUZZY_BELOW || words.none { Fuzzy.allowed(it.length) > 0 }) return exact
+        // Few or no titles: the ones within a few typing mistakes, after them (fewest mistakes first)
+        val found = exact.mapTo(HashSet()) { it.key }
+        val close = index.asSequence()
+            .filter { (_, title) -> title.key !in found }
+            .mapNotNull { (text, title) ->
+                Fuzzy.match(words, text.trim().split(' '))?.let { Triple(title, it, facts[title.key]?.popularity ?: title.rating ?: 0.0) }
+            }
+            .sortedWith(compareBy<Triple<VodTitle, Int, Double>> { it.second }.thenByDescending { it.third })
+            .take(limit - exact.size)
+            .map { it.first }
+            .toList()
+        return exact + close
     }
+
+    // Fewer titles than this for the exact words: the ones within a few typing mistakes are added
+    private const val FUZZY_BELOW = 5
 
     /** A person found on TMDB and the titles of the library they took part in. */
     data class PersonCredits(val name: String, val photoUrl: String?, val titles: List<VodTitle>)

@@ -186,6 +186,10 @@ fun VodDetailScreen(
     // The files offered by the "File" button: the movie's, or the episode to play
     val buttonFiles = if (title.kind == VodKind.MOVIE) versions else nextEpisode?.versions.orEmpty()
     val buttonFile = if (title.kind == VodKind.MOVIE) version else nextEpisode?.let { matchingVersion(it.versions, preferredFile) ?: it.versions.firstOrNull() }
+    // Sources of the title known before its sheet loads: the button is there at once, its files listed once loaded
+    val sourceCount = remember(title) { title.entries.distinctBy { it.sourceId to it.providerId }.size }
+    val sourcesPending = details == null && !loadFailed && sourceCount > 1
+    LaunchedEffect(loadFailed) { if (loadFailed && buttonFile == null) pickingFile = false }
 
     Box(
         modifier = modifier
@@ -267,6 +271,12 @@ fun VodDetailScreen(
                             if (buttonFiles.size > 1 && buttonFile != null) {
                                 VodButton(
                                     label = stringResource(R.string.vod_file_button, versionLabel(buttonFile)),
+                                    icon = Icons.AutoMirrored.Filled.List,
+                                    onClick = { pickingFile = true }
+                                )
+                            } else if (sourcesPending) {
+                                VodButton(
+                                    label = stringResource(R.string.vod_file_button, pluralStringResource(R.plurals.vod_sources, sourceCount, sourceCount)),
                                     icon = Icons.AutoMirrored.Filled.List,
                                     onClick = { pickingFile = true }
                                 )
@@ -359,6 +369,15 @@ fun VodDetailScreen(
                                     measured = languagesMeasured,
                                     downloaded = downloaded
                                 )
+                                // Several files: chosen here, not only from the menu of the episode
+                                if (episode.versions.size > 1) {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    VodButton(
+                                        label = stringResource(R.string.vod_file_button, versionLabel(chosen ?: episode.versions.first())),
+                                        icon = Icons.AutoMirrored.Filled.List,
+                                        onClick = { pickingEpisodeFile = episode }
+                                    )
+                                }
                             }
                         }
                     }
@@ -464,6 +483,16 @@ fun VodDetailScreen(
             },
             onDismiss = { pickingFile = false }
         )
+    }
+    // Asked before the sheet is loaded: its files are listed as soon as they are
+    if (pickingFile && buttonFile == null && details == null) {
+        VodDialogFrame(title = stringResource(R.string.vod_file_choose_title), onDismiss = { pickingFile = false }) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 12.dp)) {
+                CircularProgressIndicator(color = AccentCyan, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(text = stringResource(R.string.vod_loading_details), fontSize = 13.sp, color = TextSecondary)
+            }
+        }
     }
     pickingEpisodeFile?.let { episode ->
         FilePickerDialog(

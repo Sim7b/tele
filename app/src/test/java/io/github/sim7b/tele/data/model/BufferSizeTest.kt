@@ -13,7 +13,8 @@ class BufferSizeTest {
             assertTrue(size.afterStallMs <= size.minMs)
             assertTrue(size.minMs <= size.maxMs)
         }
-        BufferSize.entries.zipWithNext().forEach { (smaller, larger) -> assertTrue(smaller.maxMs < larger.maxMs) }
+        // The fixed sizes (Automatic is one of them, chosen for the device)
+        BufferSize.entries.filter { it != BufferSize.AUTO }.zipWithNext().forEach { (smaller, larger) -> assertTrue(smaller.maxMs < larger.maxMs) }
         // The large ones are capped in size too (a 4K stream must not fill the memory)
         assertTrue(!BufferSize.LARGE.timeOverSize && !BufferSize.MAXIMUM.timeOverSize)
     }
@@ -21,9 +22,11 @@ class BufferSizeTest {
     @Test
     fun `the setting goes through them and is read back`() {
         assertEquals(BufferSize.LARGE, BufferSize.NORMAL.next())
-        assertEquals(BufferSize.SMALL, BufferSize.MAXIMUM.next())
+        assertEquals(BufferSize.AUTO, BufferSize.MAXIMUM.next())
+        assertEquals(BufferSize.SMALL, BufferSize.AUTO.next())
         assertEquals(BufferSize.MAXIMUM, BufferSize.of("MAXIMUM"))
-        assertEquals(BufferSize.NORMAL, BufferSize.of("unknown"))
-        assertEquals(BufferSize.NORMAL, BufferSize.of(null))
+        // Nothing chosen (or unknown): from the device
+        assertEquals(BufferSize.AUTO, BufferSize.of("unknown"))
+        assertEquals(BufferSize.AUTO, BufferSize.of(null))
     }
 }

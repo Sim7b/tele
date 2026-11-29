@@ -27,6 +27,8 @@ object HttpClients {
     // TLS 1.3 and recent Let's Encrypt roots on Android 9 and older (see TlsCompat)
     val base: OkHttpClient = TlsCompat.apply(
         OkHttpClient.Builder()
+            // Every client of the app derives from this one: the DNS chosen in the settings applies to all
+            .dns(AppDns)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
     ).build()
@@ -36,9 +38,9 @@ object HttpClients {
      * body would overflow the stack and crash the app at each launch. Bodies using org.json's lenient
      * syntax (single quotes, comments), which the depth check cannot follow, are rejected.
      */
-    fun jsonString(body: ResponseBody): String {
+    fun jsonString(body: ResponseBody, maxBytes: Long = MAX_JSON_BYTES): String {
         val source = body.source()
-        if (source.request(MAX_JSON_BYTES + 1)) throw tooLarge()
+        if (source.request(maxBytes + 1)) throw tooLarge()
         val text = source.readString(body.contentType()?.charset() ?: Charsets.UTF_8)
         checkJsonDepth(text)
         return text

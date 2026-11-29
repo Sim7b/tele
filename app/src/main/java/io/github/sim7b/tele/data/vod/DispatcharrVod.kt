@@ -173,7 +173,7 @@ object DispatcharrVod {
         for (kind in listOf(VodKind.MOVIE, VodKind.SERIES)) {
             val type = typeOf(kind)
             val read = client.forEachCatalogItem(type, since) { item ->
-                val category = item.optStringOrNull("category")
+                val category = VodShared.text(item.optStringOrNull("category"))
                 if (!selection.all && (category == null || VodCategory(kind, "$category|$type", category).key !in selection.keys)) return@forEachCatalogItem
                 val entry = entry(config, client, kind, item)?.copy(category = category) ?: return@forEachCatalogItem
                 if (seen.add(groupKey(entry))) entries.add(entry)

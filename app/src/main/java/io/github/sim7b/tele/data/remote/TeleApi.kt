@@ -39,6 +39,7 @@ object TeleApi {
     const val VOD_POSTER_PATH = "/api/tele/v1/vod/poster/"
     const val VOD_SEGMENTS_PATH = "/api/tele/v1/vod/segments/"
     const val VOD_RELATED_PATH = "/api/tele/v1/vod/related/"
+    const val VOD_ARTWORK_PATH = "/api/tele/v1/vod/artwork/"
     const val CHANNEL_STATE_PATH = "/api/tele/v1/channels/state/"
     const val VOD_HOLD_PATH = "/api/tele/v1/vod/hold/"
     const val VOD_FRESH_PATH = "/api/tele/v1/vod/fresh/"

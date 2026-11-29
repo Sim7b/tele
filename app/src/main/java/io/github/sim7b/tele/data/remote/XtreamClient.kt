@@ -130,7 +130,10 @@ object XtreamClient {
                     SourceChannels(
                         channels = channels,
                         guideUrls = listOf(xmltvUrl(config).toString()),
-                        userName = account.username
+                        userName = account.username,
+                        subscription = io.github.sim7b.tele.data.model.Subscription(
+                            account.expiresAtMillis, account.maxConnections, account.activeConnections
+                        )
                     )
                 )
             }

@@ -135,7 +135,7 @@ object XtreamVod {
             // The file URL (with the credentials) is built when the sheet opens: not kept for 50,000 titles
             qualityTags = parsed.qualityTags,
             languageTags = parsed.languageTags,
-            containerExtension = extension
+            containerExtension = VodShared.text(extension)
         )
     }
 

@@ -142,7 +142,7 @@ private enum class VodTab(val labelRes: Int) {
 /** Filter whose values a dialog shows. */
 private const val FOCUS_RECOVERY_DELAY_MS = 150L
 
-private enum class FilterField { COUNTRY, STUDIO, GENRE, DECADE, AUDIO, SUBTITLES, SORT }
+private enum class FilterField { COUNTRY, STUDIO, GENRE, DECADE, RATING, AUDIO, SUBTITLES, SORT }
 
 /**
  * Movies and series home, like Plex: the focused title at the top (wide image, year, genres, summary),
@@ -185,6 +185,8 @@ fun VodHomeScreen(
     },
     // The rows of the home for these inputs (kept between openings by the library), and the Movies and Series
     // tabs, prepared once and kept (the one already prepared is shown at the first frame)
+    // Changes when the recommendations after the title watched last are found
+    becauseVersion: Int = 0,
     buildRows: suspend (Map<String, VodProgress>, List<String>, List<VodCollection>, Set<VodRow.Kind>) -> List<VodRow> = { p, m, c, h ->
         withContext(Dispatchers.Default) { VodRows.build(library.titles, p, m, c, rankings, matcherFor(library.titles, rankings), h, serverPopular) }
     },
@@ -296,7 +298,7 @@ fun VodHomeScreen(
 
     // Built off the main thread: libraries hold tens of thousands of titles
     // The rows last built first (the home opens with them), then the ones of the current state
-    val rows by produceState(initialRows, library.titles, progress, myList, collections, rankings, indexVersion, hiddenRows, serverPopular) {
+    val rows by produceState(initialRows, library.titles, progress, myList, collections, rankings, indexVersion, hiddenRows, serverPopular, becauseVersion) {
         value = buildRows(progress, myList, collections, hiddenRows)
     }
     // The rows of the movies or the series (no filter chosen): continue watching, my list, collections, rankings;
@@ -987,6 +989,15 @@ fun VodHomeScreen(
                 onSelect = { onFiltersChange(kind, filter.copy(decade = it)); close() },
                 onDismiss = close
             )
+            FilterField.RATING -> FilterDialog(
+                title = stringResource(R.string.vod_filter_rating),
+                subtitle = tmdbNote,
+                options = options.ratings,
+                selected = filter.minRating,
+                label = { stringResource(R.string.vod_rating_at_least, it) },
+                onSelect = { onFiltersChange(kind, filter.copy(minRating = it)); close() },
+                onDismiss = close
+            )
             FilterField.SORT -> FilterDialog(
                 title = stringResource(R.string.vod_filter_sort),
                 options = VodSort.entries.map { it to listed.size },
@@ -1195,6 +1206,13 @@ private fun FilterBar(
                 label = stringResource(R.string.vod_filter_decade) + (filter.decade?.let { " : " + stringResource(R.string.vod_decade, it) } ?: " ▾"),
                 selected = filter.decade != null,
                 onClick = { onOpen(FilterField.DECADE) }
+            )
+        }
+        item {
+            VodChip(
+                label = stringResource(R.string.vod_filter_rating) + (filter.minRating?.let { " : " + stringResource(R.string.vod_rating_at_least, it) } ?: " ▾"),
+                selected = filter.minRating != null,
+                onClick = { onOpen(FilterField.RATING) }
             )
         }
         item {

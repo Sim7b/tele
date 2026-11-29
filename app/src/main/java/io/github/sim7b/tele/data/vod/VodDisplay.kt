@@ -14,6 +14,8 @@ data class VodDisplay(
     val hiddenRows: Set<VodRow.Kind> = emptySet(),
     val posterSize: PosterSize = PosterSize.NORMAL,
     val hideTheater: Boolean = false,
+    // Only the titles TMDB knows (an id from the provider, the Télé API plugin or the search of the TV)
+    val tmdbOnly: Boolean = true,
     val defaults: Map<VodKind, VodFilter> = emptyMap(),
     // File played when none is chosen: the language of the TV first by default
     val versionOrder: VersionOrder = VersionOrder.LANGUAGE_FIRST,
@@ -24,6 +26,7 @@ data class VodDisplay(
         put("hiddenRows", JSONArray(hiddenRows.map { it.name }))
         put("posterSize", posterSize.name)
         put("hideTheater", hideTheater)
+        put("tmdbOnly", tmdbOnly)
         put("versionOrder", versionOrder.name)
         put("audioPreference", audioPreference.name)
         put("defaults", JSONObject().apply {
@@ -66,11 +69,16 @@ data class VodDisplay(
                 hiddenRows = hidden,
                 posterSize = PosterSize.entries.firstOrNull { it.name == json.optString("posterSize") } ?: PosterSize.NORMAL,
                 hideTheater = json.optBoolean("hideTheater", false),
+                tmdbOnly = json.optBoolean("tmdbOnly", true),
                 defaults = defaults,
                 versionOrder = VersionOrder.entries.firstOrNull { it.name == json.optString("versionOrder") } ?: VersionOrder.LANGUAGE_FIRST,
                 audioPreference = AudioPreference.entries.firstOrNull { it.name == json.optString("audioPreference") } ?: AudioPreference.DUBBED
             )
         }
+
+        /** True when TMDB knows [title]: its id, or found by the search of the TV ([facts] of its key). */
+        fun isKnownToTmdb(title: VodTitle, facts: (String) -> TmdbFacts?): Boolean =
+            !title.tmdbId.isNullOrBlank() || facts(title.key)?.found == true
 
         /** Quality tags of a recording made in a theater. */
         private val THEATER = setOf("CAM", "TS", "SCR")
