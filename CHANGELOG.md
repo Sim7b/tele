@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.47](https://github.com/Sim7b/tele/compare/v0.3.46...v0.3.47) (2026-11-29)
+
+### Features
+
+* phone remote, VLC fallback, DNS over HTTPS, Simkl and Fanart.tv ([504e329](https://github.com/Sim7b/tele/commit/504e3298b4eb227b160abf7ed72f95d32d4dd526))
+
 ## [0.3.46](https://github.com/Sim7b/tele/compare/v0.3.45...v0.3.46) (2026-11-22)
 
 ### Performance Improvements
