@@ -194,6 +194,8 @@ object RemoteControl {
         "dispatcharr" to R.string.source_type_dispatcharr,
         "xtream" to R.string.source_type_xtream,
         "m3u" to R.string.source_type_m3u,
+        "jellyfin" to R.string.source_type_jellyfin,
+        "plex" to R.string.source_type_plex,
         "live" to R.string.player_live
     )
 }

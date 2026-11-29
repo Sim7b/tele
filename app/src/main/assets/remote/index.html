@@ -197,7 +197,7 @@ async function loadSettings() {
 }
 
 // ---------------------------------------------------------------- Sources
-const typeLabel = { DISPATCHARR: T.dispatcharr, XTREAM: T.xtream, M3U: T.m3u };
+const typeLabel = { DISPATCHARR: T.dispatcharr, XTREAM: T.xtream, M3U: T.m3u, JELLYFIN: T.jellyfin, PLEX: T.plex };
 async function loadSources() {
   const sources = await api('/api/sources');
   const list = $('sources-list'); list.replaceChildren(); $('form').replaceChildren();
@@ -215,7 +215,8 @@ function editSource(source) {
   const card = el('div', { className: 'card' });
   const fields = {};
   const type = el('select', {});
-  ['DISPATCHARR', 'XTREAM', 'M3U'].forEach(t => type.appendChild(el('option', { value: t, text: typeLabel[t], selected: source ? source.type === t : t === 'DISPATCHARR' })));
+  // Plex is linked on the TV (plex.tv code): changed here once it is there
+  (source && source.type === 'PLEX' ? ['PLEX'] : ['DISPATCHARR', 'XTREAM', 'M3U', 'JELLYFIN']).forEach(t => type.appendChild(el('option', { value: t, text: typeLabel[t], selected: source ? source.type === t : t === 'DISPATCHARR' })));
   card.appendChild(el('label', { text: T.type })); card.appendChild(type);
   const add = (key, label, value, secret, kept) => {
     const input = el('input', { value: value || '', type: secret ? 'password' : 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, placeholder: kept ? T.keep : '' });

@@ -55,6 +55,8 @@ object VodRows {
         newEpisodes: Map<String, NewEpisode> = emptyMap(),
         // The title watched last and the keys of the titles TMDB recommends after it
         becauseWatched: Pair<String, List<String>>? = null,
+        // TMDB facts of the titles: the original productions of the streaming services
+        facts: Map<String, TmdbFacts> = emptyMap(),
         now: Long = System.currentTimeMillis()
     ): List<VodRow> {
         if (titles.isEmpty()) return emptyList()
@@ -92,8 +94,12 @@ object VodRows {
         rows += VodRow(VodRow.Kind.ON_THE_AIR, ranked(Ranking.ON_THE_AIR))
         rows += VodRow(VodRow.Kind.AIRING_TODAY, ranked(Ranking.AIRING_TODAY))
         // A row per streaming service and kind (the movies and series screens each show theirs)
+        // (its titles by TMDB, then its own productions in the library: these need no TMDB key)
         Ranking.entries.filter { it.platform != null }.forEach { ranking ->
-            rows += VodRow(VodRow.Kind.PLATFORM, ranked(ranking), name = ranking.platform!!.label, platform = ranking.platform)
+            val platform = ranking.platform!!
+            val originals = if (facts.isEmpty()) emptyList() else VodBrowse.originalsOf(titles, platform, ranking.kind ?: VodKind.MOVIE, facts, ROW_SIZE)
+            val shown = (ranked(ranking) + originals).distinctBy { it.key }.take(ROW_SIZE)
+            rows += VodRow(VodRow.Kind.PLATFORM, shown, name = platform.label, platform = platform)
         }
         VodLibrary.topGenres(titles, GENRE_ROWS).forEach { genre ->
             rows += VodRow(VodRow.Kind.GENRE, best(titles.filter { genre in it.genres }), genre)
@@ -105,6 +111,25 @@ object VodRows {
      * Started and not finished, the latest first; a series once, from its latest episode, with the
      * progress of that episode.
      */
+    /**
+     * Rows of My collection (the Jellyfin and Plex titles): continue watching, the latest added movies and series,
+     * then one row per library of the servers.
+     */
+    fun mine(titles: List<VodTitle>, progress: Map<String, VodProgress>): List<VodRow> {
+        if (titles.isEmpty()) return emptyList()
+        val byKey = titles.associateBy { it.key }
+        val latest = titles.sortedByDescending { it.addedAt ?: 0L }
+        val rows = ArrayList<VodRow>()
+        rows += VodRow(VodRow.Kind.CONTINUE, continuing(byKey, progress).map { it.first })
+        rows += VodRow(VodRow.Kind.RECENT_MOVIES, latest.filter { it.kind == VodKind.MOVIE }.take(ROW_SIZE))
+        rows += VodRow(VodRow.Kind.RECENT_SERIES, latest.filter { it.kind == VodKind.SERIES }.take(ROW_SIZE))
+        titles.groupBy { it.entries.firstOrNull()?.category.orEmpty() }
+            .filterKeys { it.isNotBlank() }
+            .entries.sortedBy { it.key }
+            .forEach { (library, inIt) -> rows += VodRow(VodRow.Kind.GENRE, inIt.sortedBy { it.title }.take(ROW_SIZE * 5), library) }
+        return rows.filter { it.titles.isNotEmpty() }
+    }
+
     /** The title watched last (finished or under way), the one its recommendations follow. */
     fun lastWatched(progress: Map<String, VodProgress>): String? =
         progress.values.filter { it.positionMs > 0 }.maxByOrNull { it.updatedAt }?.titleKey

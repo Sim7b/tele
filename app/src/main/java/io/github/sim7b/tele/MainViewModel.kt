@@ -638,6 +638,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         SourceType.M3U -> M3uClient.probe(config)
+        SourceType.JELLYFIN, SourceType.PLEX -> try {
+            if (config.type == SourceType.JELLYFIN) io.github.sim7b.tele.data.media.JellyfinVod.session(config, fresh = true)
+            val libraries = mediaLibraries(config).size
+            Result.success(UiText.Plural(R.plurals.test_media_success, libraries, libraries))
+        } catch (e: io.github.sim7b.tele.data.media.MediaServerAuthException) {
+            Result.failure(io.github.sim7b.tele.data.UserFacingException(UiText.Res(R.string.error_media_server_refused)))
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun mediaLibraries(config: SourceConfig) = when (config.type) {
+        SourceType.JELLYFIN -> io.github.sim7b.tele.data.media.JellyfinVod.categoriesOf(config)
+        else -> io.github.sim7b.tele.data.media.PlexVod.categoriesOf(config)
     }
 
     /**
@@ -714,6 +729,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 when (source.config.type) {
                     SourceType.DISPATCHARR -> loadDispatcharr(source, startedAt)
                     SourceType.XTREAM, SourceType.M3U -> loadPlaylistSource(source, startedAt)
+                    // Movies and series only: nothing for the live TV
+                    SourceType.JELLYFIN, SourceType.PLEX -> Unit
                 }
             } finally {
                 // A load replaced by a newer one (cancelled) leaves the state to it

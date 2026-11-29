@@ -814,7 +814,7 @@
     <string name="vod_row_popular_series">Popular series</string>
     <string name="vod_row_now_playing">Now in theaters</string>
     <string name="vod_row_upcoming">Coming soon</string>
-    <string name="vod_tab_collections">Collections</string>
+    <string name="vod_tab_collections">Selections</string>
     <string name="vod_search">Search</string>
     <string name="vod_filter_country">Country</string>
     <string name="vod_filter_audio">Audio</string>
@@ -848,15 +848,15 @@
     <string name="vod_search_with">With %1$s</string>
     <string name="vod_add_to">Add to…</string>
     <string name="vod_trailer">Trailer</string>
-    <string name="vod_collections_title">Add to a collection</string>
-    <string name="vod_collection_new">New collection</string>
-    <string name="vod_collection_name_hint">Collection name</string>
+    <string name="vod_collections_title">Add to a selection</string>
+    <string name="vod_collection_new">New selection</string>
+    <string name="vod_collection_name_hint">Selection name</string>
     <string name="vod_collection_create">Create</string>
     <string name="vod_collection_save">Save</string>
     <string name="vod_collection_rename">Rename</string>
     <string name="vod_collection_delete">Delete</string>
     <string name="vod_collection_empty">Add titles from their sheet with “Add to…”</string>
-    <string name="vod_collections_empty">No collection yet. Create one to gather your movies and series.</string>
+    <string name="vod_collections_empty">No selection yet. Create one to gather your movies and series.</string>
     <string name="vod_close">Close</string>
     <plurals name="vod_collection_titles">
         <item quantity="one">%d title</item>
@@ -906,7 +906,7 @@
     <string name="settings_vod_display_title">Display</string>
     <string name="settings_vod_rows_title">Rows of the home</string>
     <string name="settings_vod_rows_description">Rows shown on the movies and series home (empty rows are never shown)</string>
-    <string name="settings_vod_collections_row">Collections</string>
+    <string name="settings_vod_collections_row">Selections</string>
     <string name="settings_vod_genres_row">Genres</string>
     <string name="settings_vod_platforms_row">Streaming services</string>
     <string name="settings_vod_poster_title">Poster size</string>
@@ -958,7 +958,7 @@
     <string name="profile_with_pin">With a code</string>
     <string name="profile_kids_locked">The kids profile is changed or left with the parental code</string>
     <string name="profile_add">Add a profile</string>
-    <string name="profile_add_description">Its own favorites, positions, my list and collections</string>
+    <string name="profile_add_description">Its own favorites, positions, my list and selections</string>
     <string name="profile_rename">Rename this profile</string>
     <string name="profile_create">Create</string>
     <string name="profile_name_hint">Name of the profile</string>
@@ -969,7 +969,7 @@
     <string name="profile_pin_description">Asked to open this profile</string>
     <string name="profile_remove_pin">Remove the code of this profile</string>
     <string name="profile_delete">Delete this profile</string>
-    <string name="profile_delete_description">Its favorites, positions, my list and collections are deleted</string>
+    <string name="profile_delete_description">Its favorites, positions, my list and selections are deleted</string>
     <string name="profile_kids_nothing_locked">Nothing is locked yet</string>
     <string name="profile_kids_nothing_locked_description">Choose what the parental control locks: categories, movies and series</string>
     <string name="player_start_preparing">The server is preparing the channel…</string>
@@ -1110,7 +1110,7 @@
     <string name="settings_dns_invalid">An https:// address is needed</string>
     <string name="settings_preview_sound">Preview with sound</string>
     <string name="settings_preview_sound_description">The live picture of the focused channel (home, guide) plays with its sound</string>
-    <string name="settings_simkl_description">Simkl: the watchlist on the home and the movies and episodes watched to the end added to your history. Create an application on simkl.com (developer settings) and enter its client ID, then link your account.</string>
+    <string name="settings_simkl_description">Simkl: the plan-to-watch list on the home and the movies and episodes watched to the end added to your history. On simkl.com (Settings, Developer) create an app of the type “TV, devices &amp; command line” (AUTH V2), enter its client ID here (no secret needed), then link your account.</string>
     <string name="settings_simkl_id">Simkl client ID</string>
     <string name="settings_simkl_id_dialog_title">Simkl client ID</string>
     <string name="settings_simkl_dialog_hint">Client ID of your Simkl application</string>
@@ -1123,4 +1123,22 @@
     <string name="settings_artwork_priority_description">The provider looked up first; the other one when it has none. Fanart.tv needs its key here or on the plugin.</string>
     <string name="settings_artwork_tmdb_first">TMDB first</string>
     <string name="settings_artwork_fanart_first">Fanart.tv first</string>
+    <string name="source_type_jellyfin">Jellyfin</string>
+    <string name="source_type_plex">Plex</string>
+    <string name="settings_missing_jellyfin_user">Enter the user name of the Jellyfin account</string>
+    <string name="settings_missing_plex_link">Link the Plex account first</string>
+    <string name="settings_jellyfin_url_hint">http://192.168.1.10:8096</string>
+    <string name="settings_plex_url_hint">http://192.168.1.10:32400</string>
+    <string name="settings_plex_link">Link the Plex account</string>
+    <string name="settings_plex_linked">Plex account linked</string>
+    <string name="error_media_server_refused">The server refused the account: check the user name and password, or link the account again</string>
+    <plurals name="test_media_success">
+        <item quantity="one">Connected · %d library of movies or series</item>
+        <item quantity="other">Connected · %d libraries of movies or series</item>
+    </plurals>
+    <string name="vod_tab_mine">Library</string>
+    <string name="vod_studios_row">Studios</string>
+    <string name="vod_library_empty">No movie or series on your Jellyfin or Plex server yet: check its libraries in Settings → Movies and series → Content loaded.</string>
+    <string name="simkl_instructions">Scan the QR code with your phone, or open %1$s and type this code, then allow Télé</string>
+    <string name="simkl_not_v2">Simkl refuses this client ID: create an AUTH V2 app (type “TV, devices &amp; command line”) on simkl.com and enter its client ID</string>
 </resources>

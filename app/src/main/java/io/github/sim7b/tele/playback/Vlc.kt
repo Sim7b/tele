@@ -25,7 +25,8 @@ object Vlc {
 
     /** Whether the stream [url] of a source of [type] may be opened in VLC. */
     fun canOpen(type: SourceType?, url: String?): Boolean {
-        if (type == null || type == SourceType.DISPATCHARR || url.isNullOrBlank()) return false
+        // Dispatcharr, Jellyfin, Plex: their key or token goes in a header, it must not leave the app
+        if (type == null || type == SourceType.DISPATCHARR || type.mediaServer || url.isNullOrBlank()) return false
         val scheme = url.substringBefore("://", "").lowercase()
         return scheme in SCHEMES
     }

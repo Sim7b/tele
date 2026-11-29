@@ -125,6 +125,13 @@ object VodLibrary {
         return sources.map { source -> source.map { same[it] ?: it } }
     }
 
+    /** Keys of the titles of My collection start with it: never the same as a title of the other sources. */
+    const val MINE_PREFIX = "mine:"
+
+    /** The titles of the user's own media servers (Jellyfin, Plex), grouped as the others but kept apart. */
+    fun mine(entries: List<VodEntry>): List<VodTitle> =
+        if (entries.isEmpty()) emptyList() else build(entries).map { it.copy(key = MINE_PREFIX + it.key) }
+
     /** Genres of the library, most frequent first. */
     fun topGenres(titles: List<VodTitle>, limit: Int): List<String> =
         titles.flatMap { it.genres }

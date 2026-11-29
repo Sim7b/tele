@@ -43,6 +43,8 @@ data class VodLibraryState(
     // Titles shown (the display filters applied), and [all] of them (the sheets, the TMDB index)
     val titles: List<VodTitle> = emptyList(),
     val all: List<VodTitle> = titles,
+    // Movies and series of the user's own media servers (Jellyfin, Plex): apart, in the My collection tab only
+    val mine: List<VodTitle> = emptyList(),
     val byKey: Map<String, VodTitle> = emptyMap(),
     val featured: VodTitle? = null,
     val loading: Boolean = false,
@@ -188,6 +190,8 @@ class VodRepository(
 
     private val _platformLogos = MutableStateFlow<Map<StreamingPlatform, String>>(emptyMap())
     val platformLogos: StateFlow<Map<StreamingPlatform, String>> = _platformLogos.asStateFlow()
+    private val _studioLogos = MutableStateFlow<Map<FilmStudio, String>>(emptyMap())
+    val studioLogos: StateFlow<Map<FilmStudio, String>> = _studioLogos.asStateFlow()
 
     // Lists of the genres opened on their screen, kept [RANKINGS_MAX_AGE_MS]
     private val genreCatalogs = ConcurrentHashMap<Pair<VodGenre, VodKind>, Pair<Long, GenreCatalog>>()
@@ -317,6 +321,8 @@ class VodRepository(
         SourceType.XTREAM -> XtreamVod.categoriesOf(config)
         SourceType.M3U -> M3uVod.categoriesOf(config)
         SourceType.DISPATCHARR -> DispatcharrVod.categoriesOf(dispatcharr(config))
+        SourceType.JELLYFIN -> io.github.sim7b.tele.data.media.JellyfinVod.categoriesOf(config)
+        SourceType.PLEX -> io.github.sim7b.tele.data.media.PlexVod.categoriesOf(config)
     }
 
     /** Categories of [config] chosen: its catalog is loaded again with them only. */
@@ -473,6 +479,11 @@ class VodRepository(
                         VodRankings.platformLogos(key).takeIf { it.isNotEmpty() }?.let { _platformLogos.value = it }
                     }
                 }
+                if (_studioLogos.value.isEmpty()) {
+                    launch {
+                        VodRankings.studioLogos(key).takeIf { it.isNotEmpty() }?.let { _studioLogos.value = it }
+                    }
+                }
                 // Kept on the device by a recent start: no need to fetch them again
                 val name = listName("rankings")
                 if (_rankings.value.isEmpty()) {
@@ -577,6 +588,8 @@ class VodRepository(
             val entries = when (config.type) {
                 SourceType.XTREAM -> XtreamVod.loadCatalog(config, selection) { progress(it) }
                 SourceType.M3U -> M3uVod.loadCatalog(config, selection)
+                SourceType.JELLYFIN -> io.github.sim7b.tele.data.media.JellyfinVod.loadCatalog(config, selection) { progress(it.toList()) }
+                SourceType.PLEX -> io.github.sim7b.tele.data.media.PlexVod.loadCatalog(config, selection) { progress(it.toList()) }
                 SourceType.DISPATCHARR -> if (selection.all) {
                     DispatcharrVod.loadCatalog(config, dispatcharr(config)) { progress(it) }.let { DispatcharrVod.keepGroups(it, cached?.entries) }
                 } else {
@@ -781,12 +794,15 @@ class VodRepository(
         val kept = keptLibrary?.takeIf { signature != null && it.first == signature }?.second
         val buildStart = SystemClock.elapsedRealtime()
         val filterKey = shownFilterKey()
-        val (titles, byKey, shown) = withContext(Dispatchers.Default) {
-            val titles = kept ?: VodLibrary.build(sources.flatten(), measured, ids).let { all ->
+        // Jellyfin and Plex apart: their titles form My collection, never mixed with the other sources
+        val mediaServer = loadedFor.map { it.type.mediaServer }
+        val (titles, mine, shown) = withContext(Dispatchers.Default) {
+            val titles = kept ?: VodLibrary.build(sources.filterIndexed { index, _ -> !mediaServer[index] }.flatten(), measured, ids).let { all ->
                 if (hideTheater) all.filterNot { VodDisplay.isTheaterCopy(it) } else all
             }
-            Triple(titles, titles.associateBy { it.key }, shownOf(titles))
+            Triple(titles, VodLibrary.mine(sources.filterIndexed { index, _ -> mediaServer[index] }.flatten()), shownOf(titles))
         }
+        val byKey = withContext(Dispatchers.Default) { (titles + mine).associateBy { it.key } }
         val featured = withContext(Dispatchers.Default) { VodRows.featured(shown) }
         shownKey = filterKey
         if (kept == null) {
@@ -809,6 +825,7 @@ class VodRepository(
         _library.value = VodLibraryState(
             titles = shown,
             all = titles,
+            mine = mine,
             byKey = byKey,
             featured = featured,
             loading = loading,
@@ -956,7 +973,7 @@ class VodRepository(
         val inputs = RowsInputs(titles, rankings, listOf(progress, myList, collections, hidden, index.version.value, popular, added, episodes, because))
         synchronized(rowsLock) { if (lastRowsInputs?.same(inputs) == true) return lastRows }
         return withContext(Dispatchers.Default) {
-            VodRows.build(titles, progress, myList, collections, rankings, matcher(titles, rankings), hidden, popular, added, episodes, because)
+            VodRows.build(titles, progress, myList, collections, rankings, matcher(titles, rankings), hidden, popular, added, episodes, because, index.all())
                 .also { built ->
                     synchronized(rowsLock) {
                         lastRows = built
@@ -1187,6 +1204,10 @@ class VodRepository(
                             when {
                                 config.type == SourceType.XTREAM && title.kind == VodKind.MOVIE -> XtreamVod.movieDetails(config, entry)
                                 config.type == SourceType.XTREAM -> XtreamVod.seriesDetails(config, entry)
+                                config.type == SourceType.JELLYFIN && title.kind == VodKind.MOVIE -> io.github.sim7b.tele.data.media.JellyfinVod.movieDetails(config, entry)
+                                config.type == SourceType.JELLYFIN -> io.github.sim7b.tele.data.media.JellyfinVod.seriesDetails(config, entry)
+                                config.type == SourceType.PLEX && title.kind == VodKind.MOVIE -> io.github.sim7b.tele.data.media.PlexVod.movieDetails(config, entry)
+                                config.type == SourceType.PLEX -> io.github.sim7b.tele.data.media.PlexVod.seriesDetails(config, entry)
                                 title.kind == VodKind.MOVIE -> DispatcharrVod.movieDetails(config, dispatcharr(config), entry)
                                 else -> DispatcharrVod.seriesDetails(config, dispatcharr(config), entry)
                             }

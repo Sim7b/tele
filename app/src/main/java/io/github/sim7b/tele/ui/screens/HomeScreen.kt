@@ -410,7 +410,7 @@ fun HomeScreen(
                     Spacer(modifier = Modifier.width(14.dp))
                 }
 
-                onOpenGuide?.takeIf { hasContent }?.let { openGuide ->
+                onOpenGuide?.let { openGuide ->
                     VodChip(label = stringResource(R.string.home_open_guide), selected = false, onClick = openGuide)
                     Spacer(modifier = Modifier.width(10.dp))
                 }
@@ -799,7 +799,7 @@ private fun CompactHomeHeader(
             Spacer(modifier = Modifier.width(10.dp))
             SettingsButton(updateAvailable = updateAvailable, onClick = onOpenSettings)
         }
-        val openGuide = onOpenGuide?.takeIf { hasContent }
+        val openGuide = onOpenGuide
         val syncing = isLoading && hasContent
         val error = loadError?.takeIf { hasContent }
         if (openGuide != null || onOpenVod != null || onOpenRecordings != null || onOpenSport != null || syncing || error != null) {

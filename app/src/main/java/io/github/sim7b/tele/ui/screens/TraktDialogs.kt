@@ -108,9 +108,13 @@ fun TraktLinkDialog(app: TraktApp, onLinked: (TraktSession) -> Unit, onDismiss: 
     }
 }
 
-/** Linking of the Simkl account: a PIN to type on simkl.com/pin (the QR code opens it), polled until typed or expired. */
+/**
+ * Linking of the Simkl account (device flow, AUTH V2): a QR code opens the approval page with the code already
+ * filled in, the code shown under it for typing on simkl.com/pin; polled at the interval Simkl asks (more after a
+ * "slow down"), until approved or the code expires (a refusal is never told: the deadline ends it).
+ */
 @Composable
-fun SimklLinkDialog(clientId: String, onLinked: (String) -> Unit, onDismiss: () -> Unit) {
+fun SimklLinkDialog(clientId: String, onLinked: (io.github.sim7b.tele.data.simkl.SimklSession) -> Unit, onDismiss: () -> Unit) {
     var pin by remember { mutableStateOf<io.github.sim7b.tele.data.simkl.SimklPin?>(null) }
     var linked by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -118,25 +122,36 @@ fun SimklLinkDialog(clientId: String, onLinked: (String) -> Unit, onDismiss: () 
     val currentLinked by rememberUpdatedState(onLinked)
     val failed = stringResource(R.string.trakt_error)
     val expired = stringResource(R.string.trakt_expired)
+    val notV2 = stringResource(R.string.simkl_not_v2)
 
     LaunchedEffect(Unit) {
         closeFocus.requestFocusWithRetry()
         try {
-            val code = io.github.sim7b.tele.data.simkl.Simkl.pin(clientId)
+            val code = io.github.sim7b.tele.data.simkl.Simkl.deviceCode(clientId)
             pin = code
-            while (System.currentTimeMillis() < code.expiresAt) {
-                delay(code.intervalSeconds * 1000L)
-                val poll = io.github.sim7b.tele.data.simkl.Simkl.poll(clientId, code)
-                if (poll is io.github.sim7b.tele.data.simkl.Simkl.Poll.Linked) {
-                    currentLinked(poll.token)
-                    linked = true
-                    return@LaunchedEffect
+            var interval = code.intervalSeconds * 1000L
+            while (System.currentTimeMillis() + interval < code.expiresAt) {
+                delay(interval)
+                when (val poll = io.github.sim7b.tele.data.simkl.Simkl.poll(clientId, code)) {
+                    is io.github.sim7b.tele.data.simkl.Simkl.Poll.Linked -> {
+                        currentLinked(poll.session)
+                        linked = true
+                        return@LaunchedEffect
+                    }
+                    io.github.sim7b.tele.data.simkl.Simkl.Poll.SlowDown -> interval += SIMKL_SLOW_DOWN_MS
+                    io.github.sim7b.tele.data.simkl.Simkl.Poll.Expired -> break
+                    io.github.sim7b.tele.data.simkl.Simkl.Poll.InvalidClient -> {
+                        error = notV2
+                        return@LaunchedEffect
+                    }
+                    io.github.sim7b.tele.data.simkl.Simkl.Poll.Pending -> Unit
                 }
-                if (poll == io.github.sim7b.tele.data.simkl.Simkl.Poll.Expired) break
             }
             error = expired
         } catch (e: CancellationException) {
             throw e
+        } catch (e: io.github.sim7b.tele.data.simkl.Simkl.InvalidClientException) {
+            error = notV2
         } catch (e: Exception) {
             error = failed
         }
@@ -147,10 +162,10 @@ fun SimklLinkDialog(clientId: String, onLinked: (String) -> Unit, onDismiss: () 
         when {
             linked -> Text(text = stringResource(R.string.trakt_linked), fontSize = 15.sp, color = AccentCyan)
             current != null && error == null -> {
-                Text(text = stringResource(R.string.trakt_instructions, current.verificationUrl), fontSize = 14.sp, color = TextSecondary)
+                Text(text = stringResource(R.string.simkl_instructions, current.verificationUri), fontSize = 14.sp, color = TextSecondary)
                 Spacer(modifier = Modifier.height(14.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    QrCode(text = current.verificationUrl, size = 120.dp)
+                    QrCode(text = current.verificationUriComplete, size = 120.dp)
                     Spacer(modifier = Modifier.width(24.dp))
                     Text(text = current.userCode, fontSize = 40.sp, fontWeight = FontWeight.Light, letterSpacing = 4.sp, color = TextPrimary)
                 }
@@ -168,3 +183,67 @@ fun SimklLinkDialog(clientId: String, onLinked: (String) -> Unit, onDismiss: () 
         MenuRow(label = stringResource(R.string.transfer_close), onClick = onDismiss, modifier = Modifier.focusRequester(closeFocus))
     }
 }
+
+private const val SIMKL_SLOW_DOWN_MS = 5_000L
+
+/** Linking of a Plex account: a code to type on plex.tv/link, polled until typed or expired. */
+@Composable
+fun PlexLinkDialog(onLinked: (String) -> Unit, onDismiss: () -> Unit) {
+    var pin by remember { mutableStateOf<io.github.sim7b.tele.data.media.PlexPin?>(null) }
+    var linked by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val closeFocus = remember { FocusRequester() }
+    val currentLinked by rememberUpdatedState(onLinked)
+    val failed = stringResource(R.string.trakt_error)
+    val expired = stringResource(R.string.trakt_expired)
+
+    LaunchedEffect(Unit) {
+        closeFocus.requestFocusWithRetry()
+        try {
+            val code = io.github.sim7b.tele.data.media.PlexVod.pin()
+            pin = code
+            while (System.currentTimeMillis() < code.expiresAt) {
+                delay(PLEX_POLL_MS)
+                val token = io.github.sim7b.tele.data.media.PlexVod.poll(code)
+                if (token != null) {
+                    currentLinked(token)
+                    linked = true
+                    return@LaunchedEffect
+                }
+            }
+            error = expired
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = failed
+        }
+    }
+
+    TransferDialogFrame(title = stringResource(R.string.settings_plex_link), onDismiss = onDismiss) {
+        val current = pin
+        when {
+            linked -> Text(text = stringResource(R.string.settings_plex_linked), fontSize = 15.sp, color = AccentCyan)
+            current != null && error == null -> {
+                Text(text = stringResource(R.string.trakt_instructions, io.github.sim7b.tele.data.media.PlexVod.LINK_URL), fontSize = 14.sp, color = TextSecondary)
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    QrCode(text = io.github.sim7b.tele.data.media.PlexVod.LINK_URL, size = 120.dp)
+                    Spacer(modifier = Modifier.width(24.dp))
+                    Text(text = current.code, fontSize = 40.sp, fontWeight = FontWeight.Light, letterSpacing = 4.sp, color = TextPrimary)
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(color = TextSecondary, strokeWidth = 1.5.dp, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(text = stringResource(R.string.trakt_waiting), fontSize = 13.sp, color = TextSecondary)
+                }
+            }
+            error == null -> CircularProgressIndicator(color = TextSecondary, strokeWidth = 1.5.dp, modifier = Modifier.size(16.dp))
+        }
+        error?.let { Text(text = it, fontSize = 13.sp, color = LiveRed.copy(alpha = 0.9f)) }
+        Spacer(modifier = Modifier.height(16.dp))
+        MenuRow(label = stringResource(R.string.transfer_close), onClick = onDismiss, modifier = Modifier.focusRequester(closeFocus))
+    }
+}
+
+private const val PLEX_POLL_MS = 2_000L

@@ -68,6 +68,7 @@ import io.github.sim7b.tele.ui.theme.TextSecondary
 
 internal const val PLATFORMS_ROW = "platforms"
 internal const val GENRES_ROW = "genres"
+internal const val STUDIOS_ROW = "studios"
 
 /** An entry of a row of sub-screens: a streaming service or a genre, its name and possibly its logo. */
 internal data class SubviewEntry<T>(val value: T, val key: String, val label: String, val logo: String?)

@@ -32,7 +32,14 @@ class TeleApplication : Application(), ImageLoaderFactory {
     // picture does (TMDB, providers)
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
         // The light posters of the Télé API plugin fall back to the images of Dispatcharr
-        .okHttpClient { HttpClients.base.newBuilder().addInterceptor(PosterFallback).build() }
+        .okHttpClient {
+            HttpClients.base.newBuilder().addInterceptor(PosterFallback)
+                // The images of a Plex server need its token: only to its own address
+                .addNetworkInterceptor(io.github.sim7b.tele.data.remote.ApiKeyInterceptor { request ->
+                    io.github.sim7b.tele.data.media.MediaServer.imageAuths.firstOrNull { it.appliesTo(request.url) }
+                })
+                .build()
+        }
         .respectCacheHeaders(false)
         // The decoded images take a share of the heap that follows the memory of the device (MemoryBudget), in half
         // the memory on the small ones

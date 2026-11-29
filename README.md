@@ -2,7 +2,7 @@
 
 **A live TV, guide and movies & series player for Android TV and Google TV, built for the remote.**
 
-Channels come from a **[Dispatcharr](https://github.com/Dispatcharr/Dispatcharr)** server, an **Xtream Codes** account or an **M3U playlist**, with their program guide. Movies and series of the same sources become one library, like Plex. In English and French.
+Channels come from a **[Dispatcharr](https://github.com/Dispatcharr/Dispatcharr)** server, an **Xtream Codes** account or an **M3U playlist**, with their program guide. Movies and series of the same sources become one library, and your **Jellyfin** or **Plex** server gets its own tab. In English and French.
 
 [![Release](https://img.shields.io/github/v/release/Sim7b/tele)](../../releases/latest) [![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue)](LICENSE) ![Android TV 8.0+](https://img.shields.io/badge/Android%20TV-8.0%2B-3ddc84)
 
@@ -60,7 +60,7 @@ Channels come from a **[Dispatcharr](https://github.com/Dispatcharr/Dispatcharr)
 ### Movies and series
 
 - One library from every source, **grouped by TMDB id** (else title and year), whatever the playlist groups; only the titles TMDB recognizes by default.
-- Rows: continue watching, new episodes, my list, collections, latest, genres, best rated, TMDB rankings (trending, popular, in theaters), **Because you watched…**.
+- Rows: continue watching, new episodes, my list, selections, latest, genres, best rated, TMDB rankings (trending, popular, in theaters), **Because you watched…**.
 - Movies and Series tabs filtered by country, studio, genre, decade, **rating**, audio and subtitle languages.
 - **Sheets** with the quality, audio and subtitles of each file, the **source chosen** at once (and for each episode), "You may also like", the cast, the trailer.
 - A Plex-like player: 10 s / 30 s jumps, **skip intro and credits** (TheIntroDB), next episode countdown, the audio and subtitle languages kept for each series.
@@ -68,6 +68,9 @@ Channels come from a **[Dispatcharr](https://github.com/Dispatcharr/Dispatcharr)
 - Search by title or by actor and director (TMDB).
 - **Trakt** and **Simkl**: watchlist on the home, watched titles sent to the history.
 - Logos and HD backdrops from **TMDB** or **Fanart.tv**, the one you prefer first.
+- **Originals** of each streaming service (Apple TV+, Canal+, Netflix…) in its row and on its screen, found from the network or studio TMDB gives (Ted Lasso and Silo under Apple TV+, Le Bureau des légendes under Canal+), even without a TMDB key on the TV.
+- **Studios** (Marvel, Pixar, Warner Bros., A24, Studio Ghibli, Gaumont…): a row of logos like the streaming services, each opening the titles of the library it made.
+- **Library**: the movies and series of your **Jellyfin** or **Plex** server in a tab of their own (continue watching, latest added, one row per library), never mixed with the other sources; played directly from the server, which is told where you stopped and what you watched.
 
 ### Sport
 
@@ -83,7 +86,7 @@ Channels come from a **[Dispatcharr](https://github.com/Dispatcharr/Dispatcharr)
 
 ### Profiles and parental control
 
-- **Profiles** with their own favorites, positions, lists and collections, an optional code, a kids profile; "Who is watching?" at startup.
+- **Profiles** with their own favorites, positions, lists and selections, an optional code, a kids profile; "Who is watching?" at startup.
 - **Parental control**: a 4-digit code locks the categories you choose, and the movies and series if you wish.
 
   ![Profiles](docs/screenshots/profiles.png)
@@ -118,6 +121,8 @@ Channels come from a **[Dispatcharr](https://github.com/Dispatcharr/Dispatcharr)
 | Dispatcharr | Server address + API key | Dispatcharr grid | Dispatcharr VOD |
 | Xtream Codes | Address, username, password (or a `get.php?username=…` link) | Provider `xmltv.php` | Provider VOD |
 | M3U / M3U8 | Playlist link | XMLTV link, else the playlist `url-tvg` | Playlist entries |
+| Jellyfin (or Emby) | Server address, user name and password | – | Its movie and series libraries |
+| Plex Media Server | Server address, account linked with a code on plex.tv/link | – | Its movie and series libraries |
 
 ## Télé API plugin for Dispatcharr
 
