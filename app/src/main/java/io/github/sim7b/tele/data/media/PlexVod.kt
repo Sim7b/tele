@@ -22,6 +22,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 
 /** The code to type on plex.tv/link, and the pin it belongs to (polled until linked or expired). */
 data class PlexPin(val id: Long, val code: String, val expiresAt: Long)
@@ -36,9 +37,10 @@ object PlexVod {
     const val HEADER = "X-Plex-Token"
     const val LINK_URL = "https://plex.tv/link"
     private const val PLEX_TV = "https://plex.tv/api/v2"
+    private const val MAX_RESOLVED = 20
 
     /** The token in its header, for the player and the images of this server only. */
-    fun auth(config: SourceConfig): ApiKeyAuth? = MediaServer.auth(config, config.apiKey, HEADER)
+    fun auth(config: SourceConfig): ApiKeyAuth? = MediaServer.auth(config, config.apiKey, HEADER, plexDirect = true)
 
     private fun Request.Builder.plex(token: String?): Request.Builder = apply {
         header("Accept", "application/json")
@@ -69,11 +71,34 @@ object PlexVod {
 
     // ---------------------------------------------------------------- Library
 
-    private fun base(config: SourceConfig): HttpUrl = config.normalizedUrl.trimEnd('/').toHttpUrlOrNull() ?: throw IOException("Address")
+    private fun address(config: SourceConfig): HttpUrl = config.normalizedUrl.trimEnd('/').toHttpUrlOrNull() ?: throw IOException("Address")
+
+    // Address typed -> address used: its plex.direct name for a server set by its IP in https (see PlexDirect)
+    private val resolved = ConcurrentHashMap<String, HttpUrl>()
+
+    private fun base(config: SourceConfig): HttpUrl = resolved[config.normalizedUrl] ?: address(config)
+
+    /** The address to reach the server at, asked once to plex.tv for a server set by its IP (blocking). */
+    private fun resolve(config: SourceConfig): HttpUrl {
+        resolved[config.normalizedUrl]?.let { return it }
+        val address = address(config)
+        if (address.scheme != "https" || !PlexDirect.isIpv4(address.host) || config.apiKey.isBlank()) return address
+        val servers = try {
+            val url = "$PLEX_TV/resources".toHttpUrlOrNull()!!.newBuilder()
+                .addQueryParameter("includeHttps", "1").addQueryParameter("includeRelay", "0").addQueryParameter("includeIPv6", "0").build()
+            MediaServer.json(Request.Builder().url(url).plex(config.apiKey).build()).optJSONArray("Items")
+        } catch (e: IOException) {
+            return address // plex.tv out of reach: tried again next time
+        }
+        val chosen = PlexDirect.pick(servers, address)?.newBuilder()?.encodedPath(address.encodedPath)?.build() ?: address
+        if (resolved.size > MAX_RESOLVED) resolved.clear()
+        resolved[config.normalizedUrl] = chosen
+        return chosen
+    }
 
     private suspend fun get(config: SourceConfig, build: HttpUrl.Builder.() -> Unit): JSONObject = withContext(Dispatchers.IO) {
         if (config.apiKey.isBlank()) throw MediaServerAuthException()
-        val url = base(config).newBuilder().apply(build).build()
+        val url = resolve(config).newBuilder().apply(build).build()
         MediaServer.json(Request.Builder().url(url).plex(config.apiKey).build()).optJSONObject("MediaContainer") ?: JSONObject()
     }
 
@@ -197,9 +222,29 @@ object PlexVod {
             )
         }
 
+    /** The movies and episodes started on the server, in any Plex app (its "Continue watching"). */
+    suspend fun resume(config: SourceConfig): List<MediaServer.Resume> =
+        parseResume(get(config) { addPathSegments("library/onDeck") })
+
+    internal fun parseResume(container: JSONObject): List<MediaServer.Resume> =
+        objects(container.optJSONArray("Metadata"), MediaServer.MAX_RESUME).mapNotNull { item ->
+            val position = item.optLong("viewOffset").takeIf { it > 0 } ?: return@mapNotNull null
+            val viewedAt = item.optLong("lastViewedAt") * 1000
+            when (item.optString("type")) {
+                "movie" -> MediaServer.Resume(item.text("ratingKey", 20)?.takeIf { MediaServer.safeId(it) } ?: return@mapNotNull null, null, position, item.optLong("duration"), viewedAt)
+                "episode" -> {
+                    val show = item.text("grandparentRatingKey", 20)?.takeIf { MediaServer.safeId(it) } ?: return@mapNotNull null
+                    val season = item.optInt("parentIndex", -1).takeIf { it >= 0 } ?: return@mapNotNull null
+                    val number = item.optInt("index", -1).takeIf { it > 0 } ?: return@mapNotNull null
+                    MediaServer.Resume(show, "$season:$number", position, item.optLong("duration"), viewedAt)
+                }
+                else -> null
+            }
+        }
+
     /** Tells the server where [item] is, and marks it watched at the end. */
     suspend fun report(config: SourceConfig, item: MediaServer.Item, positionMs: Long, finished: Boolean) = withContext(Dispatchers.IO) {
-        val base = base(config)
+        val base = resolve(config)
         val timeline = base.newBuilder().addPathSegments(":/timeline")
             .addQueryParameter("ratingKey", item.itemId)
             .addQueryParameter("key", "/library/metadata/${item.itemId}")

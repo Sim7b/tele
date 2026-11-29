@@ -21,6 +21,18 @@ interface RemoteBridge {
     /** Channels and movies and series named like [query]. */
     suspend fun search(query: String): JSONObject
 
+    /** The movies and series to browse: the menu (no [id]), or the titles of the menu [id] (null: unknown). */
+    suspend fun browse(id: String?): JSONObject?
+
+    /** The sheet of the title [id] (its files, seasons and episodes); null when unknown. */
+    suspend fun title(id: String): JSONObject?
+
+    /**
+     * Plays the title [id] on the TV: its [episode] (series; null: the one to play next), its file [version]
+     * (-1: the first), from where it was left unless [fromStart].
+     */
+    suspend fun playTitle(id: String, episode: String?, version: Int, fromStart: Boolean): Boolean
+
     /** Plays the channel [id] ("channel") or opens the movie or series [id] ("title"). */
     suspend fun play(kind: String, id: String): Boolean
 

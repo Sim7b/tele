@@ -1045,6 +1045,24 @@
     <string name="remote_lang">en</string>
     <string name="remote_title">Télé remote</string>
     <string name="remote_tab_remote">Remote</string>
+    <string name="remote_tab_browse">Browse</string>
+    <string name="remote_browse_empty">No movie or series yet</string>
+    <string name="remote_loading">Loading…</string>
+    <string name="remote_back">Back</string>
+    <string name="remote_play">Play</string>
+    <string name="remote_resume">Resume</string>
+    <string name="remote_from_start">From the start</string>
+    <string name="remote_source">Source</string>
+    <string name="remote_sent">Playing on the TV</string>
+    <string name="remote_episodes">Episodes</string>
+    <string name="remote_season">Season</string>
+    <string name="remote_specials">Specials</string>
+    <string name="remote_watched">Watched</string>
+    <string name="remote_key_home">Home</string>
+    <string name="remote_key_menu">Menu</string>
+    <string name="remote_key_info">Info</string>
+    <string name="remote_volume_short">VOL</string>
+    <string name="remote_swipe_hint">Tap the arrows or swipe on the pad</string>
     <string name="remote_tab_search">Search</string>
     <string name="remote_tab_settings">Settings</string>
     <string name="remote_tab_sources">Sources</string>
@@ -1136,6 +1154,7 @@
         <item quantity="one">Connected · %d library of movies or series</item>
         <item quantity="other">Connected · %d libraries of movies or series</item>
     </plurals>
+    <string name="nav_vod" translatable="false">VOD</string>
     <string name="vod_tab_mine">Library</string>
     <string name="vod_studios_row">Studios</string>
     <string name="vod_library_empty">No movie or series on your Jellyfin or Plex server yet: check its libraries in Settings → Movies and series → Content loaded.</string>

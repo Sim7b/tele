@@ -49,6 +49,7 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import io.github.sim7b.tele.R
+import io.github.sim7b.tele.data.model.SourceType
 import io.github.sim7b.tele.data.vod.VodKind
 import kotlinx.coroutines.delay
 import java.time.LocalTime
@@ -61,7 +62,20 @@ val GlassInk = Color(0xFF0B0D12)
 val LocalImmersive = staticCompositionLocalOf { false }
 
 /** Section shown, marked in the glass bar. */
-enum class NavSection { HOME, GUIDE, MOVIES, SERIES, SPORT }
+enum class NavSection { HOME, GUIDE, VOD, PLEX, JELLYFIN, SPORT;
+
+    companion object {
+        /** The section of a Jellyfin or Plex server, else null. */
+        fun of(server: SourceType): NavSection? = when (server) {
+            SourceType.PLEX -> PLEX
+            SourceType.JELLYFIN -> JELLYFIN
+            else -> null
+        }
+    }
+}
+
+/** Name of the section of a Jellyfin or Plex server: the name of the product. */
+fun mediaServerLabel(server: SourceType): Int = if (server == SourceType.PLEX) R.string.source_type_plex else R.string.source_type_jellyfin
 
 /**
  * The screens reachable from the glass bar at the top of the immersive screens (home, guide, movies and series):
@@ -76,7 +90,10 @@ class ScreenNav(
     val onSettings: () -> Unit,
     val updateAvailable: Boolean = false,
     // The Sport section, shown while teams or competitions are followed
-    val onSport: (() -> Unit)? = null
+    val onSport: (() -> Unit)? = null,
+    // The Jellyfin and Plex servers enabled, each its own section (their titles apart from the VOD)
+    val mediaServers: List<SourceType> = emptyList(),
+    val onMediaServer: ((SourceType) -> Unit)? = null
 )
 
 /** Glass of the tabs, buttons and panels: a light veil with a bright edge (the picture behind stays visible). */
@@ -108,8 +125,13 @@ fun GlassNavBar(
         GlassTab(label = stringResource(R.string.side_menu_home), selected = current == NavSection.HOME, onClick = nav.onHome, modifier = at(NavSection.HOME))
         nav.onGuide?.let { GlassTab(label = stringResource(R.string.home_open_guide), selected = current == NavSection.GUIDE, onClick = it, modifier = at(NavSection.GUIDE)) }
         nav.onVod?.let { openVod ->
-            GlassTab(label = stringResource(R.string.vod_tab_movies), selected = current == NavSection.MOVIES, onClick = { openVod(VodKind.MOVIE) }, modifier = at(NavSection.MOVIES))
-            GlassTab(label = stringResource(R.string.vod_tab_series), selected = current == NavSection.SERIES, onClick = { openVod(VodKind.SERIES) }, modifier = at(NavSection.SERIES))
+            GlassTab(label = stringResource(R.string.nav_vod), selected = current == NavSection.VOD, onClick = { openVod(VodKind.MOVIE) }, modifier = at(NavSection.VOD))
+        }
+        nav.onMediaServer?.let { openServer ->
+            nav.mediaServers.forEach { server ->
+                val section = NavSection.of(server)
+                GlassTab(label = stringResource(mediaServerLabel(server)), selected = section != null && current == section, onClick = { openServer(server) }, modifier = section?.let { at(it) } ?: Modifier)
+            }
         }
         nav.onSport?.let { GlassTab(label = stringResource(R.string.sport_title), selected = current == NavSection.SPORT, onClick = it, modifier = at(NavSection.SPORT)) }
         extra()

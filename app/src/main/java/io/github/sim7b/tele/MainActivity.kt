@@ -281,6 +281,12 @@ class MainActivity : ComponentActivity() {
             // Movies or series section opened from the live TV home (again on each opening)
             var vodSection by rememberSaveable { mutableStateOf(VodKind.MOVIE) }
             var vodSectionToken by remember { mutableIntStateOf(0) }
+            // A Jellyfin or Plex server opened as its own section, else the VOD
+            var vodServer by rememberSaveable { mutableStateOf<SourceType?>(null) }
+            // The Jellyfin and Plex servers enabled (each its own section), and whether other sources have a VOD
+            val mediaServerIds = remember(enabledConfigs) { enabledConfigs.filter { it.type.mediaServer }.associate { it.id to it.type } }
+            val mediaServerTypes = remember(mediaServerIds) { mediaServerIds.values.distinct().sortedBy { it != SourceType.PLEX } }
+            val hasIptvVod = remember(enabledConfigs) { enabledConfigs.any { !it.type.mediaServer } }
             var pinError by remember { mutableStateOf<String?>(null) }
             // Channel shown in a corner of the player (muted)
             var insetChannel by remember { mutableStateOf<Channel?>(null) }
@@ -317,6 +323,15 @@ class MainActivity : ComponentActivity() {
             fun openVodSection(kind: VodKind) {
                 val open = {
                     vodSection = kind
+                    vodServer = null
+                    vodSectionToken++
+                    currentScreen = CurrentScreen.Vod
+                }
+                if (vodHidden) pinFor = open else open()
+            }
+            fun openMediaServer(type: SourceType) {
+                val open = {
+                    vodServer = type
                     vodSectionToken++
                     currentScreen = CurrentScreen.Vod
                 }
@@ -714,12 +729,23 @@ class MainActivity : ComponentActivity() {
             // Resume on another TV (plugin "handoff"): what this TV plays is told to the server while it plays
             val deviceName = remember { Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME)?.take(60) ?: Build.MODEL }
             // The remote of a paired phone: what this screen shows, kept up to date for it
-            val phoneBridge = remember { PhoneBridge(this@MainActivity, playerManager) { request -> appRequests.value = request } }
+            val phoneBridge = remember {
+                PhoneBridge(
+                    activity = this@MainActivity,
+                    player = playerManager,
+                    open = { request -> appRequests.value = request },
+                    details = { title -> viewModel.vod.details(title) },
+                    progress = { configRepository.vodStore.progress.value },
+                    // Played from the phone: back to its sheet on the TV once stopped
+                    playVod = { request -> currentScreen = CurrentScreen.VodPlayer(request, returnTo = CurrentScreen.VodDetail(request.titleKey)) }
+                )
+            }
             DisposableEffect(phoneBridge) {
                 io.github.sim7b.tele.data.remotecontrol.RemoteControl.bridge = phoneBridge
                 onDispose { if (io.github.sim7b.tele.data.remotecontrol.RemoteControl.bridge === phoneBridge) io.github.sim7b.tele.data.remotecontrol.RemoteControl.bridge = null }
             }
             val bridgeLibrary by viewModel.vod.library.collectAsState()
+            val bridgeCollections by configRepository.vodStore.collections.collectAsState()
             SideEffect {
                 val screen = currentScreen
                 val vod = (screen as? CurrentScreen.VodPlayer)?.request
@@ -728,9 +754,13 @@ class MainActivity : ComponentActivity() {
                     vodTitle = vod?.title,
                     vodSubtitle = vod?.episodeTitle?.let { title -> listOfNotNull(vod.season?.let { "S$it" }, vod.episode?.let { "E$it" }).joinToString("") + " · " + title },
                     vodImage = vod?.posterUrl ?: vod?.imageUrl,
+                    vodBackdrop = vod?.imageUrl,
                     channels = unhiddenChannels,
                     titles = if (vodEnabled && !vodHidden) bridgeLibrary.titles else emptyList(),
-                    categories = categoryCounts.map { it.first }
+                    categories = categoryCounts.map { it.first },
+                    mine = if (vodEnabled && !vodHidden) bridgeLibrary.mine else emptyList(),
+                    servers = mediaServerIds,
+                    collections = if (vodEnabled && !vodHidden) bridgeCollections else emptyList()
                 )
             }
             val playingItem: HandoffItem? = when (val screen = currentScreen) {
@@ -841,7 +871,9 @@ class MainActivity : ComponentActivity() {
                         ScreenNav(
                             onHome = { currentScreen = CurrentScreen.Home },
                             onGuide = ({ currentScreen = CurrentScreen.Guide }),
-                            onVod = if (vodEnabled) ({ kind -> openVodSection(kind) }) else null,
+                            onVod = if (vodEnabled && hasIptvVod) ({ kind -> openVodSection(kind) }) else null,
+                            mediaServers = mediaServerTypes,
+                            onMediaServer = if (vodEnabled) ({ type -> openMediaServer(type) }) else null,
                             onRecordings = ({ currentScreen = CurrentScreen.Recordings }),
                             onSearch = { currentScreen = CurrentScreen.Search(startWithVoice = false) },
                             onSettings = { currentScreen = CurrentScreen.Settings() },
@@ -911,7 +943,9 @@ class MainActivity : ComponentActivity() {
                                     automaticStreamDescription = automaticStreamDescription,
                                     onOpenSettings = { currentScreen = CurrentScreen.Settings() },
                                     onOpenSearch = { voice -> currentScreen = CurrentScreen.Search(startWithVoice = voice) },
-                                    onOpenVod = if (vodEnabled) ({ kind -> openVodSection(kind) }) else null,
+                                    onOpenVod = if (vodEnabled && hasIptvVod) ({ kind -> openVodSection(kind) }) else null,
+                                    mediaServers = mediaServerTypes,
+                                    onOpenMediaServer = if (vodEnabled) ({ type -> openMediaServer(type) }) else null,
                                     onOpenGuide = ({ currentScreen = CurrentScreen.Guide }),
                                     onOpenRecordings = ({ currentScreen = CurrentScreen.Recordings }),
                                     previewDelayMs = previewDelay.millis.takeIf { !showWelcome && !showGuide && !ultra },
@@ -973,7 +1007,9 @@ class MainActivity : ComponentActivity() {
                                     onRefresh = {
                                         viewModel.refresh()
                                     },
-                                    onOpenVod = if (vodEnabled) ({ kind -> openVodSection(kind) }) else null,
+                                    onOpenVod = if (vodEnabled && hasIptvVod) ({ kind -> openVodSection(kind) }) else null,
+                                    mediaServers = mediaServerTypes,
+                                    onOpenMediaServer = if (vodEnabled) ({ type -> openMediaServer(type) }) else null,
                                     onOpenGuide = ({ currentScreen = CurrentScreen.Guide }),
                                     onOpenRecordings = ({ currentScreen = CurrentScreen.Recordings }),
                                     onOpenSport = if (showSport) ({ currentScreen = CurrentScreen.Sport }) else null,
@@ -1130,6 +1166,7 @@ class MainActivity : ComponentActivity() {
                                 CompositionLocalProvider(LocalPosterWidth provides vodDisplay.posterSize.widthDp.dp) {
                                 VodHomeScreen(
                                     section = vodSection,
+                                    server = vodServer,
                                     sectionToken = vodSectionToken,
                                     nav = screenNav,
                                     library = vodLibrary,
@@ -1159,8 +1196,9 @@ class MainActivity : ComponentActivity() {
                                     matcherFor = { titles, ranked -> viewModel.vod.matcher(titles, ranked) },
                                     platformLogos = platformLogos,
                                     studioLogos = viewModel.vod.studioLogos.collectAsState().value,
-                                    // The Library tab as soon as a Jellyfin or Plex server is enabled (even still loading)
-                                    hasMediaServer = enabledConfigs.any { it.type.mediaServer },
+                                    // A section per Jellyfin or Plex server enabled (even still loading)
+                                    mediaServers = mediaServerIds,
+                                    onServerShown = { type -> viewModel.vod.syncServerProgress(type) },
                                     platformCatalog = { platform, kind -> viewModel.vod.platformCatalog(platform, kind) },
                                     genreCatalog = { genre, kind -> viewModel.vod.genreCatalog(genre, kind) },
                                     onPrefetchPlatform = { platform, kind -> viewModel.vod.prefetchPlatform(platform, kind) },
@@ -1206,8 +1244,10 @@ class MainActivity : ComponentActivity() {
                             val tmdbKey by configRepository.tmdbKey.collectAsState()
                             saveableStateHolder.SaveableStateProvider("vod-search") {
                                 CompositionLocalProvider(LocalPosterWidth provides vodDisplay.posterSize.widthDp.dp) {
+                                // The titles of the Jellyfin and Plex servers searched too
+                                val searched = remember(vodLibrary.titles, vodLibrary.mine) { if (vodLibrary.mine.isEmpty()) vodLibrary.titles else vodLibrary.titles + vodLibrary.mine }
                                 VodSearchScreen(
-                                    titles = vodLibrary.titles,
+                                    titles = searched,
                                     facts = { viewModel.vod.index.all() },
                                     tmdbKey = tmdbKey.takeIf { it.isNotBlank() },
                                     onOpenTitle = { title -> currentScreen = CurrentScreen.VodDetail(title.key, returnTo = CurrentScreen.VodSearch) },

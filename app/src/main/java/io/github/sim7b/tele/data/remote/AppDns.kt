@@ -25,6 +25,8 @@ object AppDns : Dns {
     private val bootstrap = OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(5, TimeUnit.SECONDS).build()
 
     override fun lookup(hostname: String): List<InetAddress> {
+        // A plex.direct name carries its own address: no DNS asked (rebinding protections answer nothing for it)
+        io.github.sim7b.tele.data.media.PlexDirect.addressOf(hostname)?.let { return listOf(it) }
         val current = resolver
         if (current === Dns.SYSTEM) return Dns.SYSTEM.lookup(hostname)
         return try {

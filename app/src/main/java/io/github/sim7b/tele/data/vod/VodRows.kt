@@ -112,8 +112,8 @@ object VodRows {
      * progress of that episode.
      */
     /**
-     * Rows of My collection (the Jellyfin and Plex titles): continue watching, the latest added movies and series,
-     * then one row per library of the servers.
+     * Rows of a library of a Jellyfin or Plex server: continue watching, the latest added, every title from A to Z
+     * (named after the library), then its main genres.
      */
     fun mine(titles: List<VodTitle>, progress: Map<String, VodProgress>): List<VodRow> {
         if (titles.isEmpty()) return emptyList()
@@ -127,8 +127,16 @@ object VodRows {
             .filterKeys { it.isNotBlank() }
             .entries.sortedBy { it.key }
             .forEach { (library, inIt) -> rows += VodRow(VodRow.Kind.GENRE, inIt.sortedBy { it.title }.take(ROW_SIZE * 5), library) }
-        return rows.filter { it.titles.isNotEmpty() }
+        // Its main genres, the largest first
+        val byGenre = LinkedHashMap<String, MutableList<VodTitle>>()
+        titles.forEach { title -> title.genres.forEach { genre -> byGenre.getOrPut(genre) { ArrayList() } += title } }
+        byGenre.entries.filter { it.value.size >= MIN_GENRE_TITLES }.sortedByDescending { it.value.size }.take(MAX_GENRE_ROWS)
+            .forEach { (genre, inIt) -> rows += VodRow(VodRow.Kind.GENRE, inIt.sortedByDescending { it.addedAt ?: 0L }.take(ROW_SIZE), genre) }
+        return rows.filter { it.titles.isNotEmpty() }.distinctBy { it.kind to it.name }
     }
+
+    private const val MIN_GENRE_TITLES = 3
+    private const val MAX_GENRE_ROWS = 12
 
     /** The title watched last (finished or under way), the one its recommendations follow. */
     fun lastWatched(progress: Map<String, VodProgress>): String? =

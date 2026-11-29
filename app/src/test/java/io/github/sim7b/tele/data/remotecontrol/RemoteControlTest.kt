@@ -66,6 +66,10 @@ class RemoteControlServerTest {
         override suspend fun command(name: String, value: Int) = name == "seek"
         override suspend fun search(query: String) = JSONObject().put("q", query)
         override suspend fun play(kind: String, id: String) = kind == "channel"
+        override suspend fun browse(id: String?): JSONObject? = if (id == null) JSONObject().put("sections", JSONArray()) else null
+        override suspend fun title(id: String): JSONObject? = null
+        override suspend fun playTitle(id: String, episode: String?, version: Int, fromStart: Boolean) = id == "t"
+        override suspend fun image(url: String): io.github.sim7b.tele.data.transfer.MiniHttp.Response? = null
         override fun settings() = JSONObject()
         override fun setSetting(id: String, value: String): Boolean { settings[id] = value; return true }
         override fun sources() = JSONArray()
@@ -108,6 +112,17 @@ class RemoteControlServerTest {
         val key = server.handle(request("POST", "/api/key", mapOf("Cookie" to cookie, "X-Tele" to "1"), "{\"key\":\"OK\"}"))
         assertEquals(200, key.status)
         assertEquals(listOf(RemoteKey.OK), api.keys)
+    }
+
+    @Test
+    fun `a title is played from the phone, a picture never given is not fetched`() = runBlocking {
+        val cookie = paired()
+        val headers = mapOf("Cookie" to cookie, "X-Tele" to "1")
+        assertEquals(200, server.handle(request("POST", "/api/play/title", headers, "{\"id\":\"t\",\"episode\":\"1:2\"}")).status)
+        assertEquals(400, server.handle(request("POST", "/api/play/title", headers, "{\"id\":\"other\"}")).status)
+        assertEquals(403, server.handle(request("POST", "/api/play/title", mapOf("Cookie" to cookie), "{\"id\":\"t\"}")).status)
+        assertEquals(404, server.handle(request("GET", "/api/image?u=http%3A%2F%2F192.168.1.1%2F", mapOf("Cookie" to cookie))).status)
+        assertEquals(404, server.handle(request("GET", "/api/title?id=nope", mapOf("Cookie" to cookie))).status)
     }
 
     @Test
