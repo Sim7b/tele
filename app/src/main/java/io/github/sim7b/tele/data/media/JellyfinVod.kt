@@ -212,6 +212,38 @@ object JellyfinVod {
         }
     }
 
+    /** The movies and episodes started on the server, in any Jellyfin app. */
+    suspend fun resume(config: SourceConfig): List<MediaServer.Resume> {
+        val session = session(config)
+        return parseResume(
+            get(config) {
+                addPathSegments("Users/${session.userId}/Items/Resume")
+                addQueryParameter("Recursive", "true")
+                addQueryParameter("MediaTypes", "Video")
+                addQueryParameter("EnableUserData", "true")
+                addQueryParameter("Limit", MediaServer.MAX_RESUME.toString())
+            }
+        )
+    }
+
+    internal fun parseResume(answer: JSONObject): List<MediaServer.Resume> =
+        objects(answer.optJSONArray("Items"), MediaServer.MAX_RESUME).mapNotNull { item ->
+            val data = item.optJSONObject("UserData") ?: return@mapNotNull null
+            val position = (data.optLong("PlaybackPositionTicks") / TICKS_PER_MS).takeIf { it > 0 } ?: return@mapNotNull null
+            val duration = item.optLong("RunTimeTicks") / TICKS_PER_MS
+            val viewedAt = data.text("LastPlayedDate", 40)?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() } ?: 0L
+            when (item.optString("Type")) {
+                "Movie" -> MediaServer.Resume(item.text("Id", 64)?.takeIf { MediaServer.safeId(it) } ?: return@mapNotNull null, null, position, duration, viewedAt)
+                "Episode" -> {
+                    val series = item.text("SeriesId", 64)?.takeIf { MediaServer.safeId(it) } ?: return@mapNotNull null
+                    val season = item.optInt("ParentIndexNumber", -1).takeIf { it >= 0 } ?: return@mapNotNull null
+                    val number = item.optInt("IndexNumber", -1).takeIf { it > 0 } ?: return@mapNotNull null
+                    MediaServer.Resume(series, "$season:$number", position, duration, viewedAt)
+                }
+                else -> null
+            }
+        }
+
     /** Tells the server where [item] is ([positionMs]), and marks it played once watched to the end. */
     suspend fun report(config: SourceConfig, item: MediaServer.Item, positionMs: Long, finished: Boolean) = withContext(Dispatchers.IO) {
         val session = session(config)

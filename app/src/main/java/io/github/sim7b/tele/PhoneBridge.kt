@@ -7,12 +7,24 @@ import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.Lifecycle
 import io.github.sim7b.tele.data.model.Channel
+import io.github.sim7b.tele.data.model.SourceType
 import io.github.sim7b.tele.data.remotecontrol.RemoteBridge
+import io.github.sim7b.tele.data.remotecontrol.RemoteBrowse
+import io.github.sim7b.tele.data.remotecontrol.RemoteImages
+import io.github.sim7b.tele.data.remotecontrol.RemoteTitles
+import io.github.sim7b.tele.data.storage.VodProgress
+import io.github.sim7b.tele.data.vod.VodDetails
+import io.github.sim7b.tele.data.vod.VodKind
+import io.github.sim7b.tele.data.vod.VodRows
+import io.github.sim7b.tele.data.vod.VodVersion
+import io.github.sim7b.tele.ui.vod.VodPlayRequest
+import io.github.sim7b.tele.ui.vod.nextEpisode
+import io.github.sim7b.tele.ui.vod.playRequest
+import io.github.sim7b.tele.data.storage.VodCollection
 import io.github.sim7b.tele.data.remotecontrol.RemoteKey
 import io.github.sim7b.tele.data.search.AppRequest
 import io.github.sim7b.tele.data.search.ChannelSearch
 import io.github.sim7b.tele.data.vod.VodBrowse
-import io.github.sim7b.tele.data.vod.VodKind
 import io.github.sim7b.tele.data.vod.VodTitle
 import io.github.sim7b.tele.playback.TrackChoice
 import io.github.sim7b.tele.playback.TvPlayerManager
@@ -28,7 +40,11 @@ import org.json.JSONObject
 internal class PhoneBridge(
     private val activity: ComponentActivity,
     private val player: TvPlayerManager,
-    private val open: (AppRequest) -> Unit
+    private val open: (AppRequest) -> Unit,
+    // The sheet of a title (files, seasons, episodes), where each movie or episode was left, and a play on the TV
+    private val details: suspend (VodTitle) -> VodDetails,
+    private val progress: () -> Map<String, VodProgress>,
+    private val playVod: (VodPlayRequest) -> Unit
 ) : RemoteBridge {
 
     /** What the screen shows, set by the composition. */
@@ -37,16 +53,41 @@ internal class PhoneBridge(
         val vodTitle: String? = null,
         val vodSubtitle: String? = null,
         val vodImage: String? = null,
+        // The still of the episode, else the backdrop of the title (behind the now playing card)
+        val vodBackdrop: String? = null,
         val channels: List<Channel> = emptyList(),
         val titles: List<VodTitle> = emptyList(),
-        val categories: List<String> = emptyList()
+        val categories: List<String> = emptyList(),
+        // The titles of the Jellyfin and Plex servers (source id -> type), and the selections of the VOD
+        val mine: List<VodTitle> = emptyList(),
+        val servers: Map<String, SourceType> = emptyMap(),
+        val collections: List<VodCollection> = emptyList()
     )
+
+    private fun browseOf(now: Shown) = RemoteBrowse(now.titles, now.mine, now.servers, now.collections, progress = progress(), image = RemoteImages::of, label = { label ->
+        activity.getString(
+            when (label) {
+                RemoteBrowse.Label.VOD -> R.string.nav_vod
+                RemoteBrowse.Label.MOVIES -> R.string.vod_tab_movies
+                RemoteBrowse.Label.SERIES -> R.string.vod_tab_series
+                RemoteBrowse.Label.SELECTIONS -> R.string.vod_tab_collections
+                RemoteBrowse.Label.PLEX -> R.string.source_type_plex
+                RemoteBrowse.Label.JELLYFIN -> R.string.source_type_jellyfin
+                RemoteBrowse.Label.CONTINUE -> R.string.vod_row_continue
+            }
+        )
+    })
+
+    private fun find(now: Shown, id: String): VodTitle? = now.titles.firstOrNull { it.key == id } ?: now.mine.firstOrNull { it.key == id }
+
+    private fun versionLabel(version: VodVersion): String =
+        listOfNotNull(version.qualityLabel ?: activity.getString(R.string.vod_quality_unknown), version.sourceName.ifBlank { null }).joinToString(" · ")
 
     @Volatile
     var shown = Shown()
 
-    // Search index of the titles, built once per library
-    private var indexed: Pair<List<VodTitle>, List<Pair<String, VodTitle>>>? = null
+    // Search index of the titles (VOD and media servers), built once per library
+    private var indexed: Pair<Pair<List<VodTitle>, List<VodTitle>>, List<Pair<String, VodTitle>>>? = null
 
     private val visible: Boolean get() = activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
 
@@ -57,12 +98,15 @@ internal class PhoneBridge(
             now.channel != null -> JSONObject()
                 .put("title", now.channel.name)
                 .put("subtitle", now.channel.currentProgram?.title.orEmpty())
-                .put("image", now.channel.logoUrl.orEmpty())
+                .put("image", RemoteImages.of(now.channel.logoUrl).orEmpty())
                 .put("live", true)
+                .put("playing", player.controlPlayer().isPlaying)
             now.vodTitle != null -> {
                 val (position, duration) = player.positionAndDuration()
-                JSONObject().put("title", now.vodTitle).put("subtitle", now.vodSubtitle.orEmpty()).put("image", now.vodImage.orEmpty())
-                    .put("live", false).put("positionMs", position).put("durationMs", duration)
+                // The pictures through the TV: a server may want its token for them
+                JSONObject().put("title", now.vodTitle).put("subtitle", now.vodSubtitle.orEmpty()).put("image", RemoteImages.of(now.vodImage).orEmpty())
+                    .put("backdrop", RemoteImages.of(now.vodBackdrop).orEmpty())
+                    .put("live", false).put("positionMs", position).put("durationMs", duration).put("playing", player.controlPlayer().isPlaying)
             }
             else -> null
         }
@@ -126,18 +170,16 @@ internal class PhoneBridge(
         val now = shown
         return withContext(Dispatchers.Default) {
             val channels = ChannelSearch.search(now.channels, query, MAX_RESULTS)
-            val index = indexed?.takeIf { it.first === now.titles }?.second
-                ?: VodBrowse.index(now.titles).also { indexed = now.titles to it }
-            val titles = if (now.titles.isEmpty()) emptyList() else VodBrowse.search(index, query, emptyMap(), MAX_RESULTS)
+            val index = indexed?.takeIf { it.first.first === now.titles && it.first.second === now.mine }?.second
+                ?: VodBrowse.index(now.titles + now.mine).also { indexed = (now.titles to now.mine) to it }
+            val titles = if (now.titles.isEmpty() && now.mine.isEmpty()) emptyList() else VodBrowse.search(index, query, emptyMap(), MAX_RESULTS)
+            val browse = browseOf(now)
             JSONObject()
                 .put("channels", JSONArray().apply {
                     channels.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("detail", it.currentProgram?.title.orEmpty()).put("image", it.logoUrl.orEmpty())) }
                 })
                 .put("titles", JSONArray().apply {
-                    titles.forEach { title ->
-                        val detail = listOfNotNull(title.year?.toString(), if (title.kind == VodKind.SERIES) "▤" else null).joinToString(" ")
-                        put(JSONObject().put("id", title.key).put("name", title.title).put("detail", detail).put("image", title.posterUrl.orEmpty()))
-                    }
+                    titles.forEach { title -> put(browse.titleJson(title)) }
                 })
         }
     }
@@ -146,10 +188,53 @@ internal class PhoneBridge(
         if (!visible) return@withContext false
         when (kind) {
             "channel" -> if (shown.channels.any { id in it.allIds }) open(AppRequest.OpenChannel(id)) else return@withContext false
-            "title" -> if (shown.titles.any { it.key == id }) open(AppRequest.OpenTitle(id)) else return@withContext false
+            "title" -> if (shown.titles.any { it.key == id } || shown.mine.any { it.key == id }) open(AppRequest.OpenTitle(id)) else return@withContext false
             else -> return@withContext false
         }
         true
+    }
+
+    override suspend fun browse(id: String?): JSONObject? {
+        val now = shown
+        return withContext(Dispatchers.Default) { if (id == null) browseOf(now).menu() else browseOf(now).titlesOf(id) }
+    }
+
+    override suspend fun title(id: String): JSONObject? {
+        val title = find(shown, id) ?: return null
+        val sheet = try {
+            details(title)
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            return null
+        }
+        val positions = progress()
+        return withContext(Dispatchers.Default) {
+            val next = nextEpisode(id, sheet.seasons.flatMap { it.episodes }, positions)
+            RemoteTitles.sheet(id, sheet, positions, next, ::versionLabel, RemoteImages::of)
+        }
+    }
+
+    override suspend fun playTitle(id: String, episode: String?, version: Int, fromStart: Boolean): Boolean {
+        val title = find(shown, id) ?: return false
+        val sheet = try {
+            details(title)
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            return false
+        }
+        val positions = progress()
+        val chosenEpisode = if (title.kind == VodKind.SERIES) {
+            val episodes = sheet.seasons.flatMap { it.episodes }
+            (if (episode != null) episodes.firstOrNull { it.key == episode } else nextEpisode(id, episodes, positions)) ?: return false
+        } else null
+        val files = chosenEpisode?.versions ?: sheet.versions
+        val start = if (fromStart) 0L else positions[VodRows.progressKey(id, chosenEpisode?.key)]?.takeIf { !it.finished }?.positionMs ?: 0L
+        val request = playRequest(sheet.title, id, chosenEpisode, files, files.getOrNull(version), start) ?: return false
+        return withContext(Dispatchers.Main) {
+            if (!visible) return@withContext false
+            playVod(request)
+            true
+        }
     }
 
     override fun categories(): List<String> = shown.categories

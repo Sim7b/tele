@@ -10,6 +10,8 @@ import io.github.sim7b.tele.ui.vod.VodTitleActions
 import io.github.sim7b.tele.data.resolve
 import io.github.sim7b.tele.data.UiText
 import io.github.sim7b.tele.R
+import io.github.sim7b.tele.ui.components.mediaServerLabel
+import io.github.sim7b.tele.data.model.SourceType
 import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -124,6 +126,9 @@ fun HomeScreen(
     onRefresh: () -> Unit,
     // Movies and series module, when enabled in the settings
     onOpenVod: ((VodKind) -> Unit)? = null,
+    // The Jellyfin and Plex servers enabled, each its own section
+    mediaServers: List<SourceType> = emptyList(),
+    onOpenMediaServer: ((SourceType) -> Unit)? = null,
     // Guide grid of the channels (with a guide only)
     onOpenGuide: (() -> Unit)? = null,
     // Programs recorded or planned (shown when there is one)
@@ -366,6 +371,8 @@ fun HomeScreen(
                 updateAvailable = updateAvailable,
                 onOpenGuide = onOpenGuide,
                 onOpenVod = onOpenVod,
+                mediaServers = mediaServers,
+                onOpenMediaServer = onOpenMediaServer,
                 onOpenRecordings = onOpenRecordings,
                 onOpenSport = onOpenSport,
                 onOpenSearch = onOpenSearch,
@@ -416,10 +423,14 @@ fun HomeScreen(
                 }
 
                 onOpenVod?.let { openVod ->
-                    VodChip(label = stringResource(R.string.vod_tab_movies), selected = false, onClick = { openVod(VodKind.MOVIE) })
+                    VodChip(label = stringResource(R.string.nav_vod), selected = false, onClick = { openVod(VodKind.MOVIE) })
                     Spacer(modifier = Modifier.width(10.dp))
-                    VodChip(label = stringResource(R.string.vod_tab_series), selected = false, onClick = { openVod(VodKind.SERIES) })
-                    Spacer(modifier = Modifier.width(10.dp))
+                }
+                onOpenMediaServer?.let { openServer ->
+                    mediaServers.forEach { server ->
+                        VodChip(label = stringResource(mediaServerLabel(server)), selected = false, onClick = { openServer(server) })
+                        Spacer(modifier = Modifier.width(10.dp))
+                    }
                 }
 
                 onOpenSport?.let { openSport ->
@@ -773,6 +784,8 @@ private fun CompactHomeHeader(
     updateAvailable: Boolean,
     onOpenGuide: (() -> Unit)?,
     onOpenVod: ((VodKind) -> Unit)?,
+    mediaServers: List<SourceType>,
+    onOpenMediaServer: ((SourceType) -> Unit)?,
     onOpenRecordings: (() -> Unit)?,
     onOpenSport: (() -> Unit)?,
     onOpenSearch: (voice: Boolean) -> Unit,
@@ -802,7 +815,7 @@ private fun CompactHomeHeader(
         val openGuide = onOpenGuide
         val syncing = isLoading && hasContent
         val error = loadError?.takeIf { hasContent }
-        if (openGuide != null || onOpenVod != null || onOpenRecordings != null || onOpenSport != null || syncing || error != null) {
+        if (openGuide != null || onOpenVod != null || (onOpenMediaServer != null && mediaServers.isNotEmpty()) || onOpenRecordings != null || onOpenSport != null || syncing || error != null) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -810,8 +823,10 @@ private fun CompactHomeHeader(
             ) {
                 openGuide?.let { VodChip(label = stringResource(R.string.home_open_guide), selected = false, onClick = it) }
                 onOpenVod?.let { openVod ->
-                    VodChip(label = stringResource(R.string.vod_tab_movies), selected = false, onClick = { openVod(VodKind.MOVIE) })
-                    VodChip(label = stringResource(R.string.vod_tab_series), selected = false, onClick = { openVod(VodKind.SERIES) })
+                    VodChip(label = stringResource(R.string.nav_vod), selected = false, onClick = { openVod(VodKind.MOVIE) })
+                }
+                onOpenMediaServer?.let { openServer ->
+                    mediaServers.forEach { server -> VodChip(label = stringResource(mediaServerLabel(server)), selected = false, onClick = { openServer(server) }) }
                 }
                 onOpenSport?.let { VodChip(label = stringResource(R.string.sport_title), selected = false, onClick = it) }
                 onOpenRecordings?.let { VodChip(label = stringResource(R.string.recordings_screen_title), selected = false, onClick = it) }

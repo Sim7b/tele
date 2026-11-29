@@ -116,6 +116,16 @@ object RemoteControl {
 
         override suspend fun play(kind: String, id: String): Boolean = bridge?.play(kind, id) ?: false
 
+        override suspend fun browse(id: String?): JSONObject? = bridge?.browse(id)
+
+        override suspend fun title(id: String): JSONObject? = bridge?.title(id)
+
+        override suspend fun playTitle(id: String, episode: String?, version: Int, fromStart: Boolean): Boolean =
+            bridge?.playTitle(id, episode, version, fromStart) ?: false
+
+        override suspend fun image(url: String): io.github.sim7b.tele.data.transfer.MiniHttp.Response? =
+            if (RemoteImages.allowed(url)) RemoteImageFetch.fetch(url) else null
+
         override fun settings(): JSONObject = remoteSettings.toJson()
 
         override fun setSetting(id: String, value: String): Boolean = remoteSettings.set(id, value)
@@ -163,6 +173,24 @@ object RemoteControl {
         "tabSearch" to R.string.remote_tab_search,
         "tabSettings" to R.string.remote_tab_settings,
         "tabSources" to R.string.remote_tab_sources,
+        "tabBrowse" to R.string.remote_tab_browse,
+        "browseEmpty" to R.string.remote_browse_empty,
+        "home" to R.string.remote_key_home,
+        "menu" to R.string.remote_key_menu,
+        "info" to R.string.remote_key_info,
+        "volumeShort" to R.string.remote_volume_short,
+        "swipeHint" to R.string.remote_swipe_hint,
+        "loading" to R.string.remote_loading,
+        "back" to R.string.remote_back,
+        "play" to R.string.remote_play,
+        "resume" to R.string.remote_resume,
+        "fromStart" to R.string.remote_from_start,
+        "source" to R.string.remote_source,
+        "sent" to R.string.remote_sent,
+        "episodes" to R.string.remote_episodes,
+        "season" to R.string.remote_season,
+        "specials" to R.string.remote_specials,
+        "watched" to R.string.remote_watched,
         "nothing" to R.string.remote_nothing_playing,
         "appClosed" to R.string.remote_app_closed,
         "searchHint" to R.string.remote_search_hint,

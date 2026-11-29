@@ -416,6 +416,7 @@ class VodRepository(
                     startTmdbWork()
                     prepareHome()
                     checkNewCategories(chosen)
+                    syncServerProgress()
                 }
             }
         }
@@ -447,6 +448,40 @@ class VodRepository(
             }
             newCategories = found
             _library.value = _library.value.copy(newCategories = found)
+        }
+    }
+
+    private var serverProgressJob: Job? = null
+
+    /**
+     * The movies and episodes started in the other apps of the Jellyfin and Plex servers ([type], or all): their
+     * positions join "Continue watching", and the playback resumes there.
+     */
+    fun syncServerProgress(type: SourceType? = null) {
+        if (serverProgressJob?.isActive == true) return
+        val configs = loadedFor.filter { it.type.mediaServer && (type == null || it.type == type) && it.id in chosenIds }
+        val mine = _library.value.mine
+        if (configs.isEmpty() || mine.isEmpty()) return
+        serverProgressJob = scope.launch {
+            val titleKeys = withContext(Dispatchers.Default) {
+                HashMap<String, String>().also { keys -> mine.forEach { title -> title.entries.forEach { keys["${it.sourceId}|${it.providerId}"] = title.key } } }
+            }
+            configs.forEach { config ->
+                val resumes = try {
+                    when (config.type) {
+                        SourceType.JELLYFIN -> io.github.sim7b.tele.data.media.JellyfinVod.resume(config)
+                        SourceType.PLEX -> io.github.sim7b.tele.data.media.PlexVod.resume(config)
+                        else -> emptyList()
+                    }
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    Log.w(TAG, "Positions of a ${config.type} server not read: ${e.javaClass.simpleName}")
+                    return@forEach
+                }
+                val store = settings.vodStore
+                val found = io.github.sim7b.tele.data.media.MediaServer.progressFrom(config.id, resumes, titleKeys::get, store.progress.value, System.currentTimeMillis())
+                if (found.isNotEmpty()) withContext(Dispatchers.IO) { found.forEach { store.saveProgress(it.key, it.titleKey, it.positionMs, it.durationMs, it.updatedAt) } }
+            }
         }
     }
 
@@ -782,7 +817,7 @@ class VodRepository(
             _library.value = _library.value.copy(
                 loading = loading,
                 error = order.firstNotNullOfOrNull { errors[it] },
-                loaded = !loading || _library.value.titles.isNotEmpty()
+                loaded = !loading || _library.value.titles.isNotEmpty() || _library.value.mine.isNotEmpty()
             )
             refilter()
             return
@@ -830,7 +865,7 @@ class VodRepository(
             featured = featured,
             loading = loading,
             error = order.firstNotNullOfOrNull { errors[it] },
-            loaded = !loading || titles.isNotEmpty(),
+            loaded = !loading || titles.isNotEmpty() || mine.isNotEmpty(),
             toChoose = toChoose,
             newCategories = newCategories
         )

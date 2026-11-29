@@ -212,6 +212,9 @@ fun ImmersiveHomeScreen(
     categoryOrder: List<String> = emptyList(),
     updateAvailable: Boolean = false,
     onOpenVod: ((VodKind) -> Unit)? = null,
+    // The Jellyfin and Plex servers enabled, each its own section
+    mediaServers: List<io.github.sim7b.tele.data.model.SourceType> = emptyList(),
+    onOpenMediaServer: ((io.github.sim7b.tele.data.model.SourceType) -> Unit)? = null,
     onOpenGuide: (() -> Unit)? = null,
     onOpenRecordings: (() -> Unit)? = null,
     previewDelayMs: Long? = null,
@@ -423,7 +426,9 @@ fun ImmersiveHomeScreen(
                 onSearch = { onOpenSearch(false) },
                 onSettings = onOpenSettings,
                 updateAvailable = updateAvailable,
-                onSport = onOpenSportSection
+                onSport = onOpenSportSection,
+                mediaServers = mediaServers,
+                onMediaServer = onOpenMediaServer
             ),
             current = NavSection.HOME,
             modifier = Modifier

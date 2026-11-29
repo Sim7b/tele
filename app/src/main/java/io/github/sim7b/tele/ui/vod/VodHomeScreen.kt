@@ -64,6 +64,8 @@ import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import io.github.sim7b.tele.R
+import io.github.sim7b.tele.ui.components.mediaServerLabel
+import io.github.sim7b.tele.data.model.SourceType
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -215,8 +217,12 @@ fun VodHomeScreen(
     platformLogos: Map<StreamingPlatform, String> = emptyMap(),
     // Logos of the studios of the Studios row (a TMDB key), their names without
     studioLogos: Map<FilmStudio, String> = emptyMap(),
-    // A Jellyfin or Plex server enabled: the Library tab is there, its titles still loading or not
-    hasMediaServer: Boolean = false,
+    // The Jellyfin and Plex servers enabled (by source id), each its own section, its libraries as the sub-menu
+    mediaServers: Map<String, SourceType> = emptyMap(),
+    // Section opened: a Jellyfin or Plex server, else the VOD (movies, series and selections)
+    server: SourceType? = null,
+    // The Jellyfin or Plex section shown: its positions asked again of its server
+    onServerShown: (SourceType) -> Unit = {},
     platformCatalog: suspend (StreamingPlatform, VodKind) -> PlatformCatalog = { platform, kind ->
         PlatformCatalog(Ranking.of(platform, kind)?.let { rankings[it] }.orEmpty())
     },
@@ -231,8 +237,33 @@ fun VodHomeScreen(
     // Light mode: the classic layout, without the focused title over the whole screen
     val lite = LocalLite.current
     val immersive = nav != null && !compact && !lite
-    var tab by rememberSaveable { mutableStateOf(if (section == VodKind.SERIES) VodTab.SERIES else VodTab.MOVIES) }
-    LaunchedEffect(sectionToken) { tab = if (section == VodKind.SERIES) VodTab.SERIES else VodTab.MOVIES }
+    fun sectionTab() = if (server != null) VodTab.MINE else if (section == VodKind.SERIES) VodTab.SERIES else VodTab.MOVIES
+    var tab by rememberSaveable { mutableStateOf(sectionTab()) }
+    // The Jellyfin or Plex server shown in the MINE tab, and the library of it chosen in its sub-menu
+    var shownServer by rememberSaveable { mutableStateOf(server) }
+    var serverLibrary by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(sectionToken) {
+        tab = sectionTab()
+        if (server != shownServer) serverLibrary = null
+        shownServer = server
+    }
+    val serverTypes = remember(mediaServers) { mediaServers.values.distinct().sortedBy { it != SourceType.PLEX } }
+    // Nothing but a Jellyfin or Plex server: its section at once (the VOD has no titles)
+    val onlyMine = library.titles.isEmpty() && library.mine.isNotEmpty() && serverTypes.isNotEmpty()
+    LaunchedEffect(onlyMine, sectionToken) {
+        if (onlyMine && tab != VodTab.MINE) {
+            shownServer = serverTypes.first()
+            tab = VodTab.MINE
+        }
+    }
+    val openServer = shownServer.takeIf { tab == VodTab.MINE }
+    LaunchedEffect(openServer) { openServer?.let(onServerShown) }
+    // The titles of the server shown, and its libraries in the order of the server
+    val serverTitles = remember(library.mine, mediaServers, openServer) {
+        if (openServer == null) emptyList() else library.mine.filter { title -> mediaServers[title.entries.firstOrNull()?.sourceId] == openServer }
+    }
+    val serverLibraries = remember(serverTitles) { serverTitles.mapNotNull { it.entries.firstOrNull()?.category?.takeIf(String::isNotBlank) }.distinct() }
+    val openLibrary = serverLibrary?.takeIf { it in serverLibraries } ?: serverLibraries.firstOrNull()
     // Long press on a title: its actions, then possibly the collection picker
     var menuFor by remember { mutableStateOf<Pair<VodTitle, VodRow?>?>(null) }
     var pickerFor by remember { mutableStateOf<VodTitle?>(null) }
@@ -513,15 +544,28 @@ fun VodHomeScreen(
         }
 
         Column(modifier = Modifier.fillMaxSize().padding(start = screenMargin(48.dp), end = screenMargin(48.dp), top = if (immersive) 18.dp else 26.dp)) {
+            // The sub-menu: movies, series and selections of the VOD, or the libraries of the server shown
             val tabs: @Composable () -> Unit = {
-                VodTab.entries.filter { it != VodTab.MINE || library.mine.isNotEmpty() || hasMediaServer }.forEach { entry ->
-                    VodChip(
-                        label = stringResource(entry.labelRes),
-                        selected = entry == tab,
-                        onClick = { tab = entry },
-                        modifier = if (entry == tab) Modifier.focusRequester(tabFocus) else Modifier
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
+                if (tab == VodTab.MINE) {
+                    serverLibraries.forEach { name ->
+                        VodChip(
+                            label = name,
+                            selected = name == openLibrary,
+                            onClick = { serverLibrary = name },
+                            modifier = if (name == openLibrary && !immersive) Modifier.focusRequester(tabFocus) else Modifier
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                } else {
+                    VodTab.entries.filter { it != VodTab.MINE }.forEach { entry ->
+                        VodChip(
+                            label = stringResource(entry.labelRes),
+                            selected = entry == tab,
+                            onClick = { tab = entry },
+                            modifier = if (entry == tab && !immersive) Modifier.focusRequester(tabFocus) else Modifier
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
                 }
             }
             if (nav != null && immersive) {
@@ -529,7 +573,7 @@ fun VodHomeScreen(
                 // on the left, the time on the right
                 Box(modifier = Modifier.fillMaxWidth().height(46.dp)) {
                     val status = when {
-                        library.loading -> stringResource(if (library.titles.isEmpty()) R.string.vod_loading else R.string.vod_updating)
+                        library.loading -> stringResource(if (library.titles.isEmpty() && library.mine.isEmpty()) R.string.vod_loading else R.string.vod_updating)
                         indexProgress.running -> stringResource(R.string.vod_index_progress, indexProgress.indexed * 100 / indexProgress.total.coerceAtLeast(1))
                         else -> library.error?.resolve()
                     }
@@ -547,43 +591,37 @@ fun VodHomeScreen(
                         nav = ScreenNav(
                             onHome = nav.onHome,
                             onGuide = nav.onGuide,
-                            onVod = { tab = if (it == VodKind.SERIES) VodTab.SERIES else VodTab.MOVIES },
+                            onVod = nav.onVod?.let { { kind: VodKind -> tab = if (kind == VodKind.SERIES) VodTab.SERIES else VodTab.MOVIES } },
+                            mediaServers = serverTypes,
+                            onMediaServer = nav.onMediaServer?.let {
+                                { type: SourceType ->
+                                    if (type != shownServer) serverLibrary = null
+                                    shownServer = type
+                                    tab = VodTab.MINE
+                                }
+                            },
                             onRecordings = nav.onRecordings,
                             onSearch = onOpenSearch,
                             onSettings = onOpenSettings,
                             updateAvailable = nav.updateAvailable,
                             onSport = nav.onSport
                         ),
-                        current = when (tab) {
-                            VodTab.MOVIES -> NavSection.MOVIES
-                            VodTab.SERIES -> NavSection.SERIES
-                            VodTab.COLLECTIONS, VodTab.MINE -> null
-                        },
+                        current = if (tab == VodTab.MINE) shownServer?.let { NavSection.of(it) } else NavSection.VOD,
                         currentFocus = tabFocus,
                         modifier = Modifier.align(Alignment.Center)
-                    ) {
-                        if (library.mine.isNotEmpty() || hasMediaServer) {
-                            GlassTab(
-                                label = stringResource(R.string.vod_tab_mine),
-                                selected = tab == VodTab.MINE,
-                                onClick = { tab = VodTab.MINE },
-                                modifier = if (tab == VodTab.MINE) Modifier.focusRequester(tabFocus) else Modifier
-                            )
-                        }
-                        GlassTab(
-                            label = stringResource(R.string.vod_tab_collections),
-                            selected = tab == VodTab.COLLECTIONS,
-                            onClick = { tab = VodTab.COLLECTIONS },
-                            modifier = if (tab == VodTab.COLLECTIONS) Modifier.focusRequester(tabFocus) else Modifier
-                        )
-                    }
+                    )
                     GlassClock(modifier = Modifier.align(Alignment.CenterEnd))
                 }
+                // The sub-menu under the bar
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp).horizontalScroll(rememberScrollState())
+                ) { tabs() }
             } else {
             // Header: tabs, status, search, refresh, back to live TV; on a phone, the tabs under the title
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = stringResource(tab.labelRes),
+                    text = if (tab == VodTab.MINE) stringResource(shownServer?.let { mediaServerLabel(it) } ?: VodTab.MINE.labelRes) else stringResource(R.string.nav_vod),
                     fontSize = if (compact) 18.sp else 22.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = TextPrimary,
@@ -600,7 +638,7 @@ fun VodHomeScreen(
                         CircularProgressIndicator(color = AccentCyan, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = stringResource(if (library.titles.isEmpty()) R.string.vod_loading else R.string.vod_updating),
+                            text = stringResource(if (library.titles.isEmpty() && library.mine.isEmpty()) R.string.vod_loading else R.string.vod_updating),
                             fontSize = 12.sp,
                             color = TextSecondary,
                             maxLines = 1,
@@ -670,8 +708,9 @@ fun VodHomeScreen(
                 }
             }
 
-            if (library.titles.isEmpty()) {
-                if (!library.loading) EmptyLibrary()
+            // Only a Jellyfin or Plex server (its titles kept apart, in Library): that tab, not an empty library
+            if (library.titles.isEmpty() && tab != VodTab.MINE) {
+                if (!library.loading && library.mine.isEmpty()) EmptyLibrary()
                 return@Column
             }
 
@@ -898,8 +937,9 @@ fun VodHomeScreen(
                 }
 
                 VodTab.MINE -> {
-                    // The movies and series of the user's Jellyfin or Plex server, apart from the other sources
-                    val mineRows = remember(library.mine, progress) { VodRows.mine(library.mine, progress) }
+                    // A library of the user's Jellyfin or Plex server, apart from the other sources
+                    val inLibrary = remember(serverTitles, openLibrary) { serverTitles.filter { it.entries.firstOrNull()?.category == openLibrary } }
+                    val mineRows = remember(inLibrary, progress) { VodRows.mine(inLibrary, progress) }
                     if (mineRows.isEmpty()) {
                         Text(
                             text = stringResource(if (library.loading) R.string.vod_loading else R.string.vod_library_empty),

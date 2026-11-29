@@ -38,6 +38,10 @@ class RemoteControlServer(
         suspend fun command(name: String, value: Int): Boolean
         suspend fun search(query: String): JSONObject?
         suspend fun play(kind: String, id: String): Boolean
+        suspend fun browse(id: String?): JSONObject?
+        suspend fun title(id: String): JSONObject?
+        suspend fun playTitle(id: String, episode: String?, version: Int, fromStart: Boolean): Boolean
+        suspend fun image(url: String): MiniHttp.Response?
         fun settings(): JSONObject
         fun setSetting(id: String, value: String): Boolean
         fun sources(): org.json.JSONArray
@@ -132,6 +136,20 @@ class RemoteControlServer(
                 val query = request.query["q"].orEmpty().trim().take(MAX_QUERY)
                 json(if (query.isEmpty()) JSONObject() else api.search(query) ?: JSONObject())
             }
+            "GET /api/browse" -> {
+                val id = request.query["id"]?.trim()?.take(MAX_ID)?.takeIf { it.isNotEmpty() }
+                api.browse(id)?.let { json(it) } ?: if (id == null) json(JSONObject().put("sections", org.json.JSONArray())) else MiniHttp.Response.status(404)
+            }
+            "GET /api/title" -> request.query["id"]?.take(MAX_ID)?.let { api.title(it) }?.let { json(it) } ?: MiniHttp.Response.status(404)
+            "GET ${RemoteImages.PATH}" -> request.query["u"]?.takeIf { it.length <= MAX_ID * 2 }?.let { api.image(it) } ?: MiniHttp.Response.status(404)
+            "POST /api/play/title" -> ok(
+                api.playTitle(
+                    body.optString("id").take(MAX_ID),
+                    body.optString("episode").take(MAX_NAME).takeIf { it.isNotEmpty() },
+                    body.optInt("version", -1),
+                    body.optBoolean("fromStart")
+                )
+            )
             "POST /api/play" -> ok(api.play(body.optString("kind").take(MAX_NAME), body.optString("id").take(MAX_ID)))
             "GET /api/settings" -> json(api.settings())
             "POST /api/settings" -> ok(api.setSetting(body.optString("id").take(MAX_ID), body.optString("value").take(MAX_ID)))
