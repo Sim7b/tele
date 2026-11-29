@@ -13,6 +13,12 @@ val keystoreProperties = Properties().apply {
     if (file.exists()) file.inputStream().use { load(it) }
 }
 
+// Client ID of the Simkl application of Télé (AUTH V2, no secret): from the SIMKL_CLIENT_ID secret of the
+// repository in the release build, empty elsewhere (each user then enters the ID of their own Simkl app). Letters
+// and digits only: it is written into the generated code.
+val simklClientId = (System.getenv("SIMKL_CLIENT_ID") ?: providers.gradleProperty("simklClientId").orNull).orEmpty().trim()
+    .takeIf { it.matches(Regex("[A-Za-z0-9_-]{1,128}")) }.orEmpty()
+
 // Version set by semantic-release in gradle.properties; versionCode = MAJOR * 1000000 + MINOR * 1000 + PATCH.
 val appVersion = providers.gradleProperty("appVersion").get()
 val appVersionCode = appVersion.split(".").map { it.toInt() }.let { (major, minor, patch) ->
@@ -31,6 +37,7 @@ android {
         targetSdk = 35
         versionCode = appVersionCode
         versionName = appVersion
+        buildConfigField("String", "SIMKL_CLIENT_ID", "\"$simklClientId\"")
 
         vectorDrawables {
             useSupportLibrary = true

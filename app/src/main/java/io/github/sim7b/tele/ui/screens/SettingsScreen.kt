@@ -234,6 +234,7 @@ fun SettingsScreen(
     val traktSession by repository.traktSession.collectAsState()
     var linkingTrakt by remember { mutableStateOf(false) }
     val simklClientId by repository.simklClientId.collectAsState()
+    val simklOwnClientId by repository.simklOwnClientId.collectAsState()
     val simklSession by repository.simklSession.collectAsState()
     var linkingSimkl by remember { mutableStateOf(false) }
     val subtitleLanguages by repository.subtitleLanguages.collectAsState()
@@ -837,8 +838,17 @@ fun SettingsScreen(
                                         )
                                     }
                                     // Simkl: its application (client ID created on simkl.com), then the account linked by a PIN
-                                    item { SettingGroup(title = "Simkl", caption = stringResource(R.string.settings_simkl_description)) }
-                                    item { KeyRow(ApiKeyService.SIMKL_ID, simklClientId) }
+                                    item {
+                                        SettingGroup(
+                                            title = "Simkl",
+                                            caption = stringResource(
+                                                if (io.github.sim7b.tele.BuildConfig.SIMKL_CLIENT_ID.isNotEmpty()) R.string.settings_simkl_description_builtin
+                                                else R.string.settings_simkl_description
+                                            )
+                                        )
+                                    }
+                                    // The ID of the user's own app: optional when Télé has its own built in
+                                    item { KeyRow(ApiKeyService.SIMKL_ID, simklOwnClientId) }
                                     if (simklClientId.isNotBlank()) item {
                                         SettingRow(
                                             label = stringResource(R.string.settings_simkl_account),

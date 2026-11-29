@@ -1,5 +1,6 @@
 package io.github.sim7b.tele.data.storage
 
+import io.github.sim7b.tele.BuildConfig
 import androidx.core.content.edit
 import android.content.Context
 import android.content.SharedPreferences
@@ -250,8 +251,12 @@ class SettingsRepository(context: Context) {
     private val _traktSession = MutableStateFlow<TraktSession?>(null)
     val traktSession: StateFlow<TraktSession?> = _traktSession.asStateFlow()
     // Simkl: the client ID of the user's application (simkl.com), then the access to the account (both encrypted)
-    private val _simklClientId = MutableStateFlow("")
+    // The ID used: the user's own application when entered, else the one of Télé built into the release
+    private val _simklClientId = MutableStateFlow(BuildConfig.SIMKL_CLIENT_ID)
     val simklClientId: StateFlow<String> = _simklClientId.asStateFlow()
+    // The ID of the user's own application (empty: the built-in one)
+    private val _simklOwnClientId = MutableStateFlow("")
+    val simklOwnClientId: StateFlow<String> = _simklOwnClientId.asStateFlow()
     private val _simklSession = MutableStateFlow<io.github.sim7b.tele.data.simkl.SimklSession?>(null)
     val simklSession: StateFlow<io.github.sim7b.tele.data.simkl.SimklSession?> = _simklSession.asStateFlow()
     // Teams and competitions followed: their programs in the guide (home row, guide category)
@@ -353,7 +358,8 @@ class SettingsRepository(context: Context) {
         readSecretJson(KEY_TRAKT_APP)?.let { _traktApp.value = TraktApp(it.optString("id"), it.optString("secret")) }
         _traktSession.value = readSecretJson(KEY_TRAKT_SESSION)?.let { TraktSession.fromJson(it) }
         readSecretJson(KEY_SIMKL)?.let { simkl ->
-            _simklClientId.value = simkl.optString("id")
+            _simklOwnClientId.value = simkl.optString("id")
+            _simklClientId.value = _simklOwnClientId.value.ifBlank { BuildConfig.SIMKL_CLIENT_ID }
             // An access of the former PIN flow (AUTH V1) is dropped: the account is linked again with AUTH V2
             _simklSession.value = io.github.sim7b.tele.data.simkl.SimklSession.fromJson(simkl.optJSONObject("session"))
         }
@@ -657,11 +663,12 @@ class SettingsRepository(context: Context) {
         _homeLayout.value = layout
     }
 
-    /** Simkl client ID; another one unlinks the account. */
+    /** The client ID of the user's own Simkl app (empty: the one of Télé); another one unlinks the account. */
     fun setSimklClientId(clientId: String) {
         val id = clientId.trim()
-        if (id == _simklClientId.value) return
-        _simklClientId.value = id
+        if (id == _simklOwnClientId.value) return
+        _simklOwnClientId.value = id
+        _simklClientId.value = id.ifBlank { BuildConfig.SIMKL_CLIENT_ID }
         _simklSession.value = null
         saveSimkl()
         setSimklWatchlist(null)
@@ -675,7 +682,7 @@ class SettingsRepository(context: Context) {
 
     private fun saveSimkl() = writeSecretJson(
         KEY_SIMKL,
-        JSONObject().put("id", _simklClientId.value).apply { _simklSession.value?.let { put("session", it.toJson()) } }
+        JSONObject().put("id", _simklOwnClientId.value).apply { _simklSession.value?.let { put("session", it.toJson()) } }
             .takeIf { _simklClientId.value.isNotEmpty() }
     )
 
