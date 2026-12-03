@@ -26,14 +26,48 @@ internal object AppVersion {
         return parts.map { part -> part.toIntOrNull()?.takeIf { it >= 0 } ?: return null }
     }
 
-    /** True only if both versions are valid and [candidate] is strictly newer than [current]. */
+    /**
+     * True only if both versions are valid and [candidate] is strictly newer than [current]. As in semantic versioning,
+     * a pre-release ("1.0.0-rc.1") is older than its final version, and pre-release identifiers compare in order.
+     */
     fun isNewer(candidate: String, current: String): Boolean {
         val next = parse(candidate) ?: return false
         val installed = parse(current) ?: return false
         for (i in next.indices) {
             if (next[i] != installed[i]) return next[i] > installed[i]
         }
-        return false
+        return comparePreRelease(preRelease(candidate), preRelease(current)) > 0
+    }
+
+    /** The pre-release part ("rc.1" of "1.0.0-rc.1+build"), null for a final version. */
+    private fun preRelease(text: String): String? =
+        text.trim().removePrefix("v").substringAfter('-', "").substringBefore('+').takeIf { it.isNotEmpty() }
+
+    /** Positive when [a] is newer than [b]; a final version (null) is newer than any pre-release. */
+    private fun comparePreRelease(a: String?, b: String?): Int {
+        if (a == b) return 0
+        if (a == null) return 1
+        if (b == null) return -1
+        val left = a.split('.')
+        val right = b.split('.')
+        for (i in 0 until minOf(left.size, right.size)) {
+            val order = compareIdentifier(left[i], right[i])
+            if (order != 0) return order
+        }
+        // The longer list is newer when the common identifiers are equal
+        return left.size.compareTo(right.size)
+    }
+
+    /** Numeric identifiers compare as numbers and come before the alphanumeric ones. */
+    private fun compareIdentifier(a: String, b: String): Int {
+        val numberA = a.toLongOrNull()
+        val numberB = b.toLongOrNull()
+        return when {
+            numberA != null && numberB != null -> numberA.compareTo(numberB)
+            numberA != null -> -1
+            numberB != null -> 1
+            else -> a.compareTo(b)
+        }
     }
 }
 

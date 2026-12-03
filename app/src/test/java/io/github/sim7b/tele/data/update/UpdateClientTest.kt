@@ -58,6 +58,16 @@ class UpdateClientTest {
     }
 
     @Test
+    fun `a final release is newer than its pre-releases, and a pre-release of the next version newer than the installed one`() {
+        // Semantic versioning: 1.0.0 comes after 1.0.0-rc.1, so the stable channel offers it to the release candidates
+        assertTrue(AppVersion.isNewer("1.0.0", "1.0.0-rc.1"))
+        assertFalse(AppVersion.isNewer("1.0.0-rc.1", "1.0.0"))
+        // The dev channel: a later build of the same version is newer, and the next version's builds are newer than a stable
+        assertTrue(AppVersion.isNewer("1.1.0-dev.1", "1.0.0"))
+        assertTrue(AppVersion.isNewer("1.1.0-dev.2", "1.1.0-dev.1"))
+    }
+
+    @Test
     fun `parses the release APK and readable highlights`() {
         val release = UpdateClient.parseRelease(releaseJson())!!
 
