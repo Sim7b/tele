@@ -134,8 +134,12 @@ class DispatcharrClient(
         TeleApi.channelState(getObject(request.toString(), quick = true))
     }
 
-    /** Whether the plugin passes what is played from one TV of the user to another. */
-    suspend fun hasHandoff(): Boolean = baseUrl.isNotBlank() && "handoff" in teleApi()
+    /**
+     * Whether the plugin passes what is played from one TV of the user to another. The TV is told by the install id
+     * of its User-Agent: with a custom one (or none yet), the plugin answers 400 to every call, so it is not asked.
+     */
+    suspend fun hasHandoff(): Boolean =
+        baseUrl.isNotBlank() && DeviceUserAgent.installId != null && currentConfig?.customUserAgent.isNullOrBlank() && "handoff" in teleApi()
 
     /** Tells what this TV ([name]) plays now ([item]), or that it plays nothing (null); false on error. */
     suspend fun reportPlaying(name: String?, item: HandoffItem?): Boolean = withContext(Dispatchers.IO) {

@@ -11,6 +11,7 @@ import mockwebserver3.RecordedRequest
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -294,6 +295,35 @@ class TeleApiClientTest {
 
         assertEquals(StreamSlots(used = 3, total = 4), client().getStreamSlots())
         assertTrue("/proxy/stats/" !in paths)
+    }
+
+    @Test
+    fun `the handoff is not asked without the install id of this TV`() = runBlocking {
+        val calls = mutableListOf<String>()
+        serve { request ->
+            when (request.url.encodedPath) {
+                TeleApi.INFO_PATH -> json("""{"plugin": "tele_api", "api": 1, "features": ["handoff"]}""")
+                TeleApi.DEVICES_NOW_PATH -> {
+                    synchronized(calls) { calls.add(request.method ?: "") }
+                    json("""{"api": 1, "ok": true, "playing": [], "tvs": [], "incoming": null}""")
+                }
+                else -> null
+            }
+        }
+        DeviceUserAgent.installId = "0a1b2c3d4e5f"
+        try {
+            assertTrue(client().hasHandoff())
+            assertEquals(true, client().reportPlaying("Salon", null))
+
+            // A custom User-Agent carries no install id: the plugin would answer 400, so nothing is sent
+            val custom = DispatcharrClient(SourceConfig(name = "D", serverUrl = server.url("/").toString(), apiKey = "k", customUserAgent = "VLC"))
+            assertFalse(custom.hasHandoff())
+            assertFalse(custom.reportPlaying("Salon", null))
+            assertNull(custom.getHandoff())
+            assertEquals(listOf("POST"), calls.toList())
+        } finally {
+            DeviceUserAgent.installId = null
+        }
     }
 
     @Test
