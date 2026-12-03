@@ -172,10 +172,11 @@ fun LogoPlate(
         ImageRequest.Builder(context).data(logoUrl).allowHardware(knownTone != null).crossfade(crossfadeMs(lite, 200)).build()
     }
 
+    // Ultra light: the logo alone, without its plate
+    val bare = LocalUltraLight.current
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(corner))
-            .background(if (isLightLogo) DarkPlate else LightPlate),
+            .then(if (bare) Modifier else Modifier.clip(RoundedCornerShape(corner)).background(if (isLightLogo) DarkPlate else LightPlate)),
         contentAlignment = Alignment.Center
     ) {
         if (!logoUrl.isNullOrBlank() && !failed) {
@@ -204,7 +205,8 @@ fun LogoPlate(
                 text = name.take(3).uppercase(),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFF1F2937)
+                // Without its plate, the initials sit on the dark background: light then
+                color = if (bare) Color.White.copy(alpha = 0.85f) else Color(0xFF1F2937)
             )
         }
     }
