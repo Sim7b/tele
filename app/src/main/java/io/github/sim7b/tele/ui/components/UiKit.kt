@@ -29,7 +29,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -185,7 +187,15 @@ fun LogoPlate(
                 contentDescription = name,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(padding),
+                    .padding(padding)
+                    // Without its plate, a white halo keeps a dark logo readable on the dark background
+                    .then(
+                        if (bare) Modifier.dropShadow(RectangleShape) {
+                            radius = 14f
+                            color = Color.White
+                            alpha = 0.9f
+                        } else Modifier
+                    ),
                 contentScale = ContentScale.Fit,
                 onSuccess = { state ->
                     if (knownTone == null) {
