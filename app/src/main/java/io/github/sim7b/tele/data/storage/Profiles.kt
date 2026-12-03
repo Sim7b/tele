@@ -33,8 +33,9 @@ data class Profile(
 /** The profiles of the TV and the one in use, kept in the preferences. */
 class ProfileStore(private val prefs: SharedPreferences, private val clock: () -> Long = System::currentTimeMillis) {
 
-    private var failures = 0
-    private var blockedUntil = 0L
+    // Kept in the preferences: a restart of the app must not give back the attempts of a wrong code
+    private var failures = prefs.getInt(KEY_FAILURES, 0)
+    private var blockedUntil = prefs.getLong(KEY_BLOCKED_UNTIL, 0L)
 
     private val _profiles = MutableStateFlow(fromJson(prefs.getString(KEY_PROFILES, null)))
     val profiles: StateFlow<List<Profile>> = _profiles.asStateFlow()
@@ -83,6 +84,7 @@ class ProfileStore(private val prefs: SharedPreferences, private val clock: () -
         val salt = profile.pinSalt ?: return false
         if (MessageDigest.isEqual(ParentalControl.hash(pin, salt).toByteArray(), hash.toByteArray())) {
             failures = 0
+            saveAttempts()
             return true
         }
         failures++
@@ -90,6 +92,7 @@ class ProfileStore(private val prefs: SharedPreferences, private val clock: () -
             failures = 0
             blockedUntil = clock() + ParentalControl.COOLDOWN_MS
         }
+        saveAttempts()
         return false
     }
 
@@ -101,6 +104,10 @@ class ProfileStore(private val prefs: SharedPreferences, private val clock: () -
         prefs.edit { putString(KEY_CURRENT, profile.id) }
         _current.value = profile
         return profile
+    }
+
+    private fun saveAttempts() {
+        prefs.edit { putInt(KEY_FAILURES, failures).putLong(KEY_BLOCKED_UNTIL, blockedUntil) }
     }
 
     private fun save(list: List<Profile>) {
@@ -119,6 +126,8 @@ class ProfileStore(private val prefs: SharedPreferences, private val clock: () -
         private const val MAX_NAME = 24
         private const val KEY_PROFILES = "profiles"
         private const val KEY_CURRENT = "profile_current"
+        private const val KEY_FAILURES = "profile_pin_failures"
+        private const val KEY_BLOCKED_UNTIL = "profile_pin_blocked_until"
 
         private fun newId(): String = ByteArray(6).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
 

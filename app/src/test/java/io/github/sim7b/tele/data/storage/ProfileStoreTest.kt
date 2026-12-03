@@ -78,6 +78,17 @@ class ProfileStoreTest {
     }
 
     @Test
+    fun `the wait after wrong codes survives a restart of the app`() {
+        val store = store()
+        val profile = store.add("Tom", kids = false, pin = "1234")!!
+        repeat(ParentalControl.MAX_ATTEMPTS) { assertFalse(store.checkPin(profile, "0000")) }
+        // A restart of the app (a new store on the same preferences) must not reset the attempts
+        val restarted = store()
+        assertTrue(restarted.waitMs() > 0)
+        assertFalse(restarted.checkPin(profile, "1234"))
+    }
+
+    @Test
     fun `the code is changed or removed, the name kept when empty`() {
         val store = store()
         val profile = store.add("Tom", kids = false, pin = "1234")!!
