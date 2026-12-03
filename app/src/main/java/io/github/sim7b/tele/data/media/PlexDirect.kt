@@ -34,6 +34,22 @@ object PlexDirect {
         host.split('.').let { parts -> parts.size == 4 && parts.all { it.length in 1..3 && it.all(Char::isDigit) && it.toInt() <= 255 } }
 
     /**
+     * The external (internet) address of the first server of the account in the plex.tv list [resources]: its https
+     * connection that is not local, as a base URL (no trailing slash). Null when the account lists none.
+     */
+    fun external(resources: JSONArray?): String? {
+        for (resource in objects(resources, 200)) {
+            if (resource.text("provides", 100)?.split(',')?.contains("server") != true) continue
+            for (connection in objects(resource.optJSONArray("connections"), 50)) {
+                if (connection.optBoolean("local", true)) continue
+                val uri = connection.text("uri", 300)?.toHttpUrlOrNull() ?: continue
+                if (uri.scheme == "https") return uri.newBuilder().encodedPath("/").query(null).build().toString().trimEnd('/')
+            }
+        }
+        return null
+    }
+
+    /**
      * The plex.direct address, from the plex.tv list of the servers of the account ([resources]), of the server
      * reached at [address]: the same IP and port, https only. Null when the account does not list it.
      */

@@ -64,6 +64,21 @@ object PlexVod {
         expiresAt = now + answer.optLong("expiresIn", 900).coerceIn(60, 3_600) * 1000
     )
 
+    /**
+     * The external address of the Plex server of the account [token] (what plex.tv lists for internet access), to
+     * fill the address with once linked; null when plex.tv lists none or cannot be reached.
+     */
+    suspend fun externalAddress(token: String): String? = withContext(Dispatchers.IO) {
+        val url = "$PLEX_TV/resources".toHttpUrlOrNull()!!.newBuilder()
+            .addQueryParameter("includeHttps", "1").addQueryParameter("includeRelay", "0").addQueryParameter("includeIPv6", "0").build()
+        val servers = try {
+            MediaServer.json(Request.Builder().url(url).plex(token).build()).optJSONArray("Items")
+        } catch (e: IOException) {
+            null
+        }
+        PlexDirect.external(servers)
+    }
+
     /** The token once the code is typed on plex.tv/link, else null (still waiting). */
     suspend fun poll(pin: PlexPin): String? = withContext(Dispatchers.IO) {
         MediaServer.json(Request.Builder().url("$PLEX_TV/pins/${pin.id}").plex(null).build()).text("authToken", 200)

@@ -2695,13 +2695,21 @@ private fun ConfigEditDialog(
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         var linkingPlex by remember { mutableStateOf(false) }
+                        val linkScope = rememberCoroutineScope()
                         ActionButton(
                             label = stringResource(if (apiKey.isBlank()) R.string.settings_plex_link else R.string.settings_plex_linked),
                             icon = if (apiKey.isBlank()) Icons.AutoMirrored.Filled.ArrowForward else Icons.Filled.Check,
                             onClick = { linkingPlex = true }
                         )
                         if (linkingPlex) {
-                            PlexLinkDialog(onLinked = { token -> apiKey = token }, onDismiss = { linkingPlex = false })
+                            PlexLinkDialog(
+                                onLinked = { token ->
+                                    apiKey = token
+                                    // The address of the server on the internet, as plex.tv lists it (kept as typed when none)
+                                    linkScope.launch { io.github.sim7b.tele.data.media.PlexVod.externalAddress(token)?.let { serverUrl = it } }
+                                },
+                                onDismiss = { linkingPlex = false }
+                            )
                         }
                     }
                     SourceType.M3U -> {

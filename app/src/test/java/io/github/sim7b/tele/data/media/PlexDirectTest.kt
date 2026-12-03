@@ -46,6 +46,21 @@ class PlexDirectTest {
     }
 
     @Test
+    fun `the external address of the server is the one listed for internet access`() {
+        val resources = JSONArray(
+            """[{"name":"Home","provides":"server","connections":[
+              {"local":true,"protocol":"https","address":"192.168.0.10","port":32400,"uri":"https://$name:32400"},
+              {"local":false,"protocol":"http","address":"82.1.2.3","port":32400,"uri":"http://82.1.2.3:32400"},
+              {"local":false,"protocol":"https","address":"82.1.2.3","port":32400,"uri":"https://82-1-2-3.$hash.plex.direct:32400"}]}]"""
+        )
+        assertEquals("https://82-1-2-3.$hash.plex.direct:32400", PlexDirect.external(resources))
+        // Only local connections: nothing to fill in
+        val local = JSONArray("""[{"provides":"server","connections":[{"local":true,"protocol":"https","uri":"https://$name:32400"}]}]""")
+        assertNull(PlexDirect.external(local))
+        assertNull(PlexDirect.external(null))
+    }
+
+    @Test
     fun `the token follows the server to its plex direct name only`() {
         val config = SourceConfig(id = "p", name = "Plex", serverUrl = "192.168.0.10:32400", type = SourceType.PLEX, apiKey = "t")
         val auth = PlexVod.auth(config)!!
