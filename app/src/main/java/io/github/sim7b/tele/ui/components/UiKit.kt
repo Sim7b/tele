@@ -191,9 +191,9 @@ fun LogoPlate(
                     // Without its plate, a white halo keeps a dark logo readable on the dark background
                     .then(
                         if (bare) Modifier.dropShadow(RectangleShape) {
-                            radius = 14f
+                            radius = 6f
                             color = Color.White
-                            alpha = 0.9f
+                            alpha = 0.5f
                         } else Modifier
                     ),
                 contentScale = ContentScale.Fit,
