@@ -811,10 +811,10 @@
     <string name="settings_buffer_maximum">Maximale</string>
     <string name="style_choice_title">Choisissez votre style</string>
     <string name="style_choice_subtitle">L\'apparence de Télé sur cette TV. Vous pourrez la changer à tout moment dans les réglages.</string>
-    <string name="style_choice_immersive">Immersif</string>
-    <string name="style_choice_immersive_description">Le programme ou le film sélectionné en plein écran, avec son image et un aperçu de la chaîne. Pour les TV et box récentes.</string>
-    <string name="style_choice_classic">Classique</string>
-    <string name="style_choice_classic_description">Une app légère et rapide : listes simples, sans images plein écran ni fondus, sans aperçu pendant la navigation. Pour les petits appareils et les clés.</string>
+    <string name="style_choice_complete">Complet</string>
+    <string name="style_choice_complete_description">Le programme ou le film sélectionné en plein écran, avec son image et un aperçu de la chaîne. Pour les TV et box récentes.</string>
+    <string name="style_choice_light">Léger</string>
+    <string name="style_choice_light_description">Une app légère et rapide : listes simples, logos sans cadre, sans images plein écran ni fondus, sans aperçu pendant la navigation, rien en arrière-plan. Pour les petits appareils et les clés.</string>
     <string name="style_choice_advised">Conseillé pour cet appareil</string>
     <string name="style_choice_later">Pour changer plus tard : Paramètres → Apparence pour le style, Système pour le mode ultra léger</string>
     <string name="settings_vod_version_order_title">Fichier lu en premier</string>
@@ -1057,8 +1057,6 @@
     <string name="settings_ultra_light_description">Pour les petites box : accueil classique, pas d\'images de fond (logos et affiches gardés), pas de fondus, pas d\'aperçu, pas de différé, petit tampon, rien en arrière-plan (index TMDB, rangée Google TV, sport, autres TV). Automatique : activé quand la box manque de mémoire.</string>
     <string name="settings_ultra_light_state_on">Activé en ce moment (cette box : %1$s Go de mémoire)</string>
     <string name="settings_ultra_light_state_off">Désactivé en ce moment (cette box : %1$s Go de mémoire)</string>
-    <string name="style_choice_ultra_light">Ultra léger</string>
-    <string name="style_choice_ultra_light_description">Le style classique, encore allégé pour les plus petites box et clés : pas d\'images de fond (logos et affiches gardés), pas d\'aperçu, pas de différé, rien en arrière-plan.</string>
     <string name="remote_lang">fr</string>
     <string name="remote_title">Télécommande Télé</string>
     <string name="remote_tab_remote">Télécommande</string>

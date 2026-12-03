@@ -34,11 +34,13 @@ class UltraLightTest {
     @Test
     fun `the first launch advises ultra light on a device short of memory`() {
         val advised = io.github.sim7b.tele.ui.screens.FirstStyle.Companion::advised
-        assertEquals(io.github.sim7b.tele.ui.screens.FirstStyle.ULTRA_LIGHT, advised(true, true))
-        assertEquals(io.github.sim7b.tele.ui.screens.FirstStyle.CLASSIC, advised(false, true))
-        assertEquals(io.github.sim7b.tele.ui.screens.FirstStyle.IMMERSIVE, advised(false, false))
-        // Ultra light is the classic home, lightened more
-        assertEquals(HomeStyle.CLASSIC, io.github.sim7b.tele.ui.screens.FirstStyle.ULTRA_LIGHT.home)
-        assertTrue(io.github.sim7b.tele.ui.screens.FirstStyle.ULTRA_LIGHT.ultraLight)
+        assertEquals(io.github.sim7b.tele.ui.screens.FirstStyle.LIGHT, advised(true, true))
+        assertEquals(io.github.sim7b.tele.ui.screens.FirstStyle.LIGHT, advised(false, true))
+        assertEquals(io.github.sim7b.tele.ui.screens.FirstStyle.COMPLETE, advised(false, false))
+        // Light is the classic home with the ultra light mode on
+        assertEquals(HomeStyle.CLASSIC, io.github.sim7b.tele.ui.screens.FirstStyle.LIGHT.home)
+        assertTrue(io.github.sim7b.tele.ui.screens.FirstStyle.LIGHT.ultraLight)
+        assertEquals(HomeStyle.IMMERSIVE, io.github.sim7b.tele.ui.screens.FirstStyle.COMPLETE.home)
+        assertFalse(io.github.sim7b.tele.ui.screens.FirstStyle.COMPLETE.ultraLight)
     }
 }

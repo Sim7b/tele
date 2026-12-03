@@ -52,19 +52,17 @@ internal fun isSmallDevice(context: Context): Boolean {
 
 private const val SMALL_MEMORY_CLASS_MB = 192
 
-/** The styles offered at the first launch: the two homes, and the ultra light mode (the classic home, lightened more). */
+/**
+ * The styles offered at the first launch: the complete home (immersive), or the light one, the classic home
+ * lightened for the small devices (ultra light mode on).
+ */
 enum class FirstStyle(val home: HomeStyle, val ultraLight: Boolean) {
-    IMMERSIVE(HomeStyle.IMMERSIVE, false),
-    CLASSIC(HomeStyle.CLASSIC, false),
-    ULTRA_LIGHT(HomeStyle.CLASSIC, true);
+    COMPLETE(HomeStyle.IMMERSIVE, false),
+    LIGHT(HomeStyle.CLASSIC, true);
 
     companion object {
-        /** The style advised: ultra light on a device short of memory, classic on a small one, else immersive. */
-        fun advised(lowEnd: Boolean, small: Boolean): FirstStyle = when {
-            lowEnd -> ULTRA_LIGHT
-            small -> CLASSIC
-            else -> IMMERSIVE
-        }
+        /** The style advised: the light one on a device short of memory or small, else the complete one. */
+        fun advised(lowEnd: Boolean, small: Boolean): FirstStyle = if (lowEnd || small) LIGHT else COMPLETE
     }
 }
 
@@ -148,9 +146,8 @@ private fun StyleCard(style: FirstStyle, advised: Boolean, onClick: () -> Unit, 
             Text(
                 text = stringResource(
                     when (style) {
-                        FirstStyle.IMMERSIVE -> R.string.style_choice_immersive
-                        FirstStyle.CLASSIC -> R.string.style_choice_classic
-                        FirstStyle.ULTRA_LIGHT -> R.string.style_choice_ultra_light
+                        FirstStyle.COMPLETE -> R.string.style_choice_complete
+                        FirstStyle.LIGHT -> R.string.style_choice_light
                     }
                 ),
                 fontSize = 20.sp,
@@ -169,9 +166,8 @@ private fun StyleCard(style: FirstStyle, advised: Boolean, onClick: () -> Unit, 
             Text(
                 text = stringResource(
                     when (style) {
-                        FirstStyle.IMMERSIVE -> R.string.style_choice_immersive_description
-                        FirstStyle.CLASSIC -> R.string.style_choice_classic_description
-                        FirstStyle.ULTRA_LIGHT -> R.string.style_choice_ultra_light_description
+                        FirstStyle.COMPLETE -> R.string.style_choice_complete_description
+                        FirstStyle.LIGHT -> R.string.style_choice_light_description
                     }
                 ),
                 fontSize = 14.sp,
