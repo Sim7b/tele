@@ -18,6 +18,14 @@ class CastMediaTest {
     }
 
     @Test
+    fun `a provider playlist link asking for HLS in its output parameter is HLS`() {
+        // Xtream get.php / live.php links: the format is in the query, not in the path
+        assertEquals(CastMedia.HLS, CastMedia.mimeType("http://host/get.php?username=u&password=p&type=m3u_plus&output=m3u8", live = true))
+        assertEquals(CastMedia.HLS, CastMedia.mimeType("http://host/live.php?username=u&password=p&stream=12&output=m3u8", live = true))
+        assertEquals(CastMedia.TS, CastMedia.mimeType("http://host/live.php?username=u&password=p&stream=12&output=ts", live = true))
+    }
+
+    @Test
     fun `a stream without extension is MPEG-TS when live, a file otherwise`() {
         // Dispatcharr channel
         assertEquals(CastMedia.TS, CastMedia.mimeType("http://dispatcharr:9191/proxy/ts/stream/0b6c-41f2", live = true))

@@ -41,6 +41,9 @@ object CastMedia {
                 "hls", "m3u8" -> HLS
                 else -> TS
             }
+            // Provider playlist links (Xtream get.php / live.php) ask the format in their query
+            dispatcharrFormat(url) in listOf("hls", "m3u8") -> HLS
+            dispatcharrFormat(url) == "ts" -> TS
             extension == "m3u8" || path.contains(".m3u8") -> HLS
             extension == "mpd" -> DASH
             extension == "ts" || path.contains("/proxy/ts/") -> TS
