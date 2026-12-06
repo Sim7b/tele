@@ -156,7 +156,7 @@ dependencies {
     // DNS over HTTPS (Settings → Playback → DNS): same project and version as OkHttp
     implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:5.5.1")
     // TLS 1.3 on Android 9 and older (their system TLS stops at 1.2), see TlsCompat
-    implementation("org.conscrypt:conscrypt-android:2.9.0")
+    implementation("org.conscrypt:conscrypt-android:2.10.0")
 
     // Streaming JSON reader (okio-based, shared with OkHttp) for the large provider lists
     implementation("com.squareup.moshi:moshi:1.15.2")
