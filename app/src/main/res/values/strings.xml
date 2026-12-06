@@ -1033,6 +1033,10 @@
     <string name="sport_points_short">Pts</string>
     <string name="sport_reminder_set">Reminder set</string>
     <string name="sport_reminder_hint">OK: reminder</string>
+    <string name="settings_update_channel">Update channel</string>
+    <string name="settings_update_channel_description">Stable: the published versions. Dev: the newest build of the dev branch, to test before the others. Switching installs over the same version, not back to an older one.</string>
+    <string name="settings_update_channel_stable">Stable</string>
+    <string name="settings_update_channel_dev">Dev</string>
     <string name="settings_ultra_light">Ultra light mode</string>
     <string name="settings_ultra_light_auto">Automatic</string>
     <string name="settings_ultra_light_on">Always</string>

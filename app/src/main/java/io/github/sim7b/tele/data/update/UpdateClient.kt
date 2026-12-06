@@ -12,6 +12,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okio.buffer
 import okio.sink
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
@@ -72,26 +73,42 @@ internal object AppVersion {
 }
 
 /**
+ * The update channels: [STABLE] offers the latest published release; [DEV] the newest build of the dev branch, a
+ * pre-release ("dev-v1.0.0-dev.12"), when it is newer than the latest release.
+ */
+enum class UpdateChannel {
+    STABLE, DEV;
+
+    fun next(): UpdateChannel = entries[(ordinal + 1) % entries.size]
+
+    companion object {
+        fun of(name: String?): UpdateChannel = entries.firstOrNull { it.name == name } ?: STABLE
+    }
+}
+
+/**
  * Looks up the latest GitHub release of the app and downloads its APK. Only APKs published under the
  * repository's own release download path are accepted; their size is bounded and checked after download.
  */
 class UpdateClient(
     private val client: OkHttpClient = HttpClients.base,
     private val latestReleaseUrl: String = LATEST_RELEASE_URL,
+    private val releasesUrl: String = RELEASES_URL,
     private val downloadPrefix: String = DOWNLOAD_PREFIX
 ) {
 
-    /** Latest published release, or null if it has no usable APK. */
-    suspend fun latestRelease(): AppRelease? = withContext(Dispatchers.IO) {
+    /** Latest release of [channel] with a usable APK, or null if there is none. */
+    suspend fun latestRelease(channel: UpdateChannel = UpdateChannel.STABLE): AppRelease? = withContext(Dispatchers.IO) {
         val request = Request.Builder()
-            .url(latestReleaseUrl)
+            .url(if (channel == UpdateChannel.DEV) releasesUrl else latestReleaseUrl)
             .header("Accept", "application/vnd.github+json")
             .build()
         client.newCall(request).executeCancellable { response ->
             if (!response.isSuccessful) {
                 throw UserFacingException(UiText.Res(R.string.update_error_check, response.code))
             }
-            parseRelease(HttpClients.jsonString(response.body), downloadPrefix)
+            val json = HttpClients.jsonString(response.body)
+            if (channel == UpdateChannel.DEV) parseNewest(json, downloadPrefix) else parseRelease(json, downloadPrefix)
         }
     }
 
@@ -125,6 +142,8 @@ class UpdateClient(
     companion object {
         const val REPOSITORY = "Sim7b/tele"
         private const val LATEST_RELEASE_URL = "https://api.github.com/repos/$REPOSITORY/releases/latest"
+        // Newest first: the dev channel takes the first release with an APK, pre-releases included
+        private const val RELEASES_URL = "https://api.github.com/repos/$REPOSITORY/releases?per_page=10"
         private const val DOWNLOAD_PREFIX = "https://github.com/$REPOSITORY/releases/download/"
         private const val MAX_APK_BYTES = 200L * 1024 * 1024
         private const val MAX_NOTES_LENGTH = 4_000
@@ -134,11 +153,25 @@ class UpdateClient(
         private const val BUFFER_BYTES = 64L * 1024
 
         /** Release from the GitHub API JSON; drafts, pre-releases and foreign download URLs are ignored. */
-        internal fun parseRelease(json: String, downloadPrefix: String = DOWNLOAD_PREFIX): AppRelease? {
-            val root = JSONObject(json)
-            if (root.optBoolean("draft") || root.optBoolean("prerelease")) return null
+        internal fun parseRelease(json: String, downloadPrefix: String = DOWNLOAD_PREFIX): AppRelease? =
+            fromObject(JSONObject(json), downloadPrefix, allowPreRelease = false)
+
+        /** The first release of the dev channel in the list [json] of the API (newest first), pre-releases included. */
+        internal fun parseNewest(json: String, downloadPrefix: String = DOWNLOAD_PREFIX): AppRelease? {
+            val releases = JSONArray(json)
+            for (i in 0 until releases.length()) {
+                val release = releases.optJSONObject(i) ?: continue
+                fromObject(release, downloadPrefix, allowPreRelease = true)?.let { return it }
+            }
+            return null
+        }
+
+        private fun fromObject(root: JSONObject, downloadPrefix: String, allowPreRelease: Boolean): AppRelease? {
+            if (root.optBoolean("draft") || (root.optBoolean("prerelease") && !allowPreRelease)) return null
             val tag = root.optStringOrNull("tag_name") ?: return null
-            AppVersion.parse(tag) ?: return null
+            // Pre-releases of the dev channel are tagged "dev-v<version>" (not semantic-release's own tags)
+            val version = tag.trim().removePrefix("dev-").removePrefix("v")
+            AppVersion.parse(version) ?: return null
             val assets = root.optJSONArray("assets") ?: return null
             for (i in 0 until assets.length()) {
                 val asset = assets.optJSONObject(i) ?: continue
@@ -148,7 +181,7 @@ class UpdateClient(
                 if (!name.endsWith(".apk") || !url.startsWith(downloadPrefix)) continue
                 if (size <= 0 || size > MAX_APK_BYTES) continue
                 return AppRelease(
-                    version = tag.trim().removePrefix("v"),
+                    version = version,
                     apkUrl = url,
                     apkSize = size,
                     highlights = highlights(root.optStringOrNull("body")?.take(MAX_NOTES_LENGTH).orEmpty())

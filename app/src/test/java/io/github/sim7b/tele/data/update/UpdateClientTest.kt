@@ -124,4 +124,28 @@ class UpdateClientTest {
         assertEquals("0.2.1", release?.version)
         assertEquals("application/vnd.github+json", github.takeRequest().headers["Accept"])
     }
+
+    @Test
+    fun `the dev channel takes the newest build of the dev branch, the stable one ignores it`() = runBlocking {
+        val rolling = """{"tag_name": "dev", "draft": false, "prerelease": true, "assets": []}"""
+        val build = releaseJson(
+            tag = "dev-v0.2.2-dev.7",
+            url = "${prefix}dev-v0.2.2-dev.7/tele-v0.2.2-dev.7.apk",
+            prerelease = true
+        )
+        val stable = releaseJson()
+        val list = "[$rolling, $build, $stable]"
+
+        assertEquals("0.2.2-dev.7", UpdateClient.parseNewest(list)?.version)
+        assertNull(UpdateClient.parseRelease(build))
+        assertTrue(AppVersion.isNewer("0.2.2-dev.7", "0.2.1"))
+        assertFalse(AppVersion.isNewer("0.2.2-dev.7", "0.2.2"))
+
+        github.enqueue(MockResponse.Builder().body(list).build())
+        val release = UpdateClient(releasesUrl = github.url("/releases").toString())
+            .latestRelease(UpdateChannel.DEV)
+        assertEquals("0.2.2-dev.7", release?.version)
+        assertEquals(UpdateChannel.STABLE, UpdateChannel.of("unknown"))
+        assertEquals(UpdateChannel.DEV, UpdateChannel.STABLE.next())
+    }
 }

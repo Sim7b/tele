@@ -75,6 +75,16 @@ Télé uses the plugin when it is installed and falls back to the standard Dispa
 Each Télé release publishes `manifest.json` (the repository) and `tele_api.json` (the plugin and its versions),
 written by `scripts/build_repo_manifest.py`.
 
+#### Dev channel
+
+The builds of the `dev` branch are published as pre-releases, and their plugin repository is the rolling `dev` release.
+To test the plugin before a stable release, add this manifest URL instead (never mix it with the stable one: a dev
+build is numbered `X.Y.Z-dev.N`):
+
+```
+https://github.com/Sim7b/tele/releases/download/dev/manifest.json
+```
+
 ### By import
 
 1. Download `tele_api-<version>.zip` from the latest [Télé release](https://github.com/Sim7b/tele/releases/latest)

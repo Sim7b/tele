@@ -1050,6 +1050,10 @@
     <string name="sport_points_short">Pts</string>
     <string name="sport_reminder_set">Rappel posé</string>
     <string name="sport_reminder_hint">OK : rappel</string>
+    <string name="settings_update_channel">Canal de mise à jour</string>
+    <string name="settings_update_channel_description">Stable : les versions publiées. Dev : la dernière version de la branche dev, pour tester avant les autres. Le changement installe par-dessus la même version, jamais une version plus ancienne.</string>
+    <string name="settings_update_channel_stable">Stable</string>
+    <string name="settings_update_channel_dev">Dev</string>
     <string name="settings_ultra_light">Mode ultra léger</string>
     <string name="settings_ultra_light_auto">Automatique</string>
     <string name="settings_ultra_light_on">Toujours</string>

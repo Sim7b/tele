@@ -20,8 +20,9 @@ val simklClientId = (System.getenv("SIMKL_CLIENT_ID") ?: providers.gradlePropert
     .takeIf { it.matches(Regex("[A-Za-z0-9_-]{1,128}")) }.orEmpty()
 
 // Version set by semantic-release in gradle.properties; versionCode = MAJOR * 1000000 + MINOR * 1000 + PATCH.
+// A dev build ("1.0.0-dev.12") has the code of its core version: it updates over the same release, never over a newer one.
 val appVersion = providers.gradleProperty("appVersion").get()
-val appVersionCode = appVersion.split(".").map { it.toInt() }.let { (major, minor, patch) ->
+val appVersionCode = appVersion.substringBefore('-').split(".").map { it.toInt() }.let { (major, minor, patch) ->
     major * 1_000_000 + minor * 1_000 + patch
 }.coerceAtLeast(1)
 

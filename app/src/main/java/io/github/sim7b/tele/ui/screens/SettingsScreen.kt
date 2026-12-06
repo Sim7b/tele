@@ -177,6 +177,8 @@ fun SettingsScreen(
     updateState: UpdateState = UpdateState.Idle,
     onCheckUpdate: () -> Unit = {},
     onInstallUpdate: (AppRelease) -> Unit = {},
+    updateChannel: io.github.sim7b.tele.data.update.UpdateChannel = io.github.sim7b.tele.data.update.UpdateChannel.STABLE,
+    onUpdateChannel: (io.github.sim7b.tele.data.update.UpdateChannel) -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1168,6 +1170,21 @@ fun SettingsScreen(
                                         onCheck = onCheckUpdate,
                                         onInstall = onInstallUpdate,
                                         modifier = Modifier.focusRequester(contentStart)
+                                    )
+                                }
+                                item {
+                                    SettingRow(
+                                        label = stringResource(R.string.settings_update_channel),
+                                        description = stringResource(R.string.settings_update_channel_description),
+                                        value = stringResource(
+                                            if (updateChannel == io.github.sim7b.tele.data.update.UpdateChannel.DEV) {
+                                                R.string.settings_update_channel_dev
+                                            } else {
+                                                R.string.settings_update_channel_stable
+                                            }
+                                        ),
+                                        chevron = false,
+                                        onClick = { onUpdateChannel(updateChannel.next()) }
                                     )
                                 }
                                 item {

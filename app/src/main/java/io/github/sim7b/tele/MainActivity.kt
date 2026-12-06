@@ -266,6 +266,7 @@ class MainActivity : ComponentActivity() {
             val streamSlots by viewModel.streamSlots.collectAsState()
             val serverMessage by viewModel.serverMessage.collectAsState()
             val updateState by updateViewModel.state.collectAsState()
+            val updateChannel by updateViewModel.channel.collectAsState()
             val previewDelay by configRepository.previewDelay.collectAsState()
             // Ultra light mode (small devices): told at once to the parts outside the screens (repositories, player)
             val ultraMode by configRepository.ultraLight.collectAsState()
@@ -1037,6 +1038,8 @@ class MainActivity : ComponentActivity() {
                                 updateState = updateState,
                                 onCheckUpdate = { updateViewModel.check() },
                                 onInstallUpdate = { release -> updateViewModel.install(release) },
+                                updateChannel = updateChannel,
+                                onUpdateChannel = { updateViewModel.setChannel(it) },
                                 onBack = {
                                     // Movies and series turned off there: the live TV home
                                     currentScreen = if (screen.returnTo == CurrentScreen.Vod && !vodEnabled) CurrentScreen.Home else screen.returnTo

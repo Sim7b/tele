@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.49](https://github.com/Sim7b/tele/compare/v0.3.48...v0.3.49) (2026-11-29)
+
+### Features
+
+* Plex over plex.direct, a section per media server and a richer phone page ([#96](https://github.com/Sim7b/tele/issues/96)) ([3978725](https://github.com/Sim7b/tele/commit/39787253afe7d915df42eca8cadfbdb0f94edd37))
+
 ## [0.3.48](https://github.com/Sim7b/tele/compare/v0.3.47...v0.3.48) (2026-11-29)
 
 ### Features

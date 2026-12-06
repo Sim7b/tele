@@ -14,6 +14,7 @@ import io.github.sim7b.tele.data.UiText
 import io.github.sim7b.tele.data.toUiText
 import io.github.sim7b.tele.data.update.AppRelease
 import io.github.sim7b.tele.data.update.AppVersion
+import io.github.sim7b.tele.data.update.UpdateChannel
 import io.github.sim7b.tele.data.update.UpdateClient
 import io.github.sim7b.tele.data.update.UpdateFiles
 import kotlinx.coroutines.CancellationException
@@ -67,6 +68,10 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val state: StateFlow<UpdateState> = _state.asStateFlow()
 
+    /** The channel of the updates: stable (the releases) or dev (the builds of the dev branch). */
+    private val _channel = MutableStateFlow(UpdateChannel.of(prefs.getString(KEY_CHANNEL, null)))
+    val channel: StateFlow<UpdateChannel> = _channel.asStateFlow()
+
     /** Version whose offer the user turned down: still installable from the settings. */
     private val _ignoredVersion = MutableStateFlow(prefs.getString(KEY_IGNORED, null))
     val ignoredVersion: StateFlow<String?> = _ignoredVersion.asStateFlow()
@@ -95,7 +100,7 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
         job = viewModelScope.launch {
             _state.value = UpdateState.Checking
             val release = try {
-                client.latestRelease()?.takeIf { AppVersion.isNewer(it.version, installedVersion) }
+                client.latestRelease(_channel.value)?.takeIf { AppVersion.isNewer(it.version, installedVersion) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -106,6 +111,15 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
             // Only offered: the APK is downloaded once the user asks to install it, never in the background
             _state.value = if (release == null) UpdateState.UpToDate else UpdateState.Available(release)
         }
+    }
+
+    /** Changes the channel and looks for an update of it at once. */
+    fun setChannel(channel: UpdateChannel) {
+        if (channel == _channel.value || job?.isActive == true) return
+        prefs.edit { putString(KEY_CHANNEL, channel.name) }
+        _channel.value = channel
+        _state.value = UpdateState.Idle
+        check()
     }
 
     /** Turns down the offer of [release]: not shown at startup any more (a newer version will be). */
@@ -189,5 +203,6 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
     private companion object {
         const val PREFS_NAME = "updates"
         const val KEY_IGNORED = "ignored_version"
+        const val KEY_CHANNEL = "channel"
     }
 }
