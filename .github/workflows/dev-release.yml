@@ -1,0 +1,109 @@
+name: Dev release
+
+# Each push to the dev branch publishes a pre-release of the build, for the dev update channel:
+# - the signed APK and the plugin zip, as the pre-release "dev-v<version>-dev.<run>" (the app's dev channel reads
+#   the newest pre-release with an APK);
+# - the plugin repository of the dev channel, on the rolling "dev" release: add
+#   https://github.com/Sim7b/tele/releases/download/dev/manifest.json in Dispatcharr to test the plugin before a release.
+# The stable channel (main, semantic-release) is not touched: its "latest" release stays the last stable one.
+on:
+  push:
+    branches: [dev]
+
+concurrency:
+  group: dev-release
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  ci:
+    name: CI
+    permissions:
+      contents: read
+    uses: $/.github/workflows/ci.yml
+
+  publish:
+    name: Publish the dev build
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write # creates the pre-release and uploads its files
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Java
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          install_args: java
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: true
+
+      # Same signing key as the Release workflow, so the dev channel installs over the stable versions
+      - name: Set up the signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::Missing ANDROID_KEYSTORE_BASE64 secret"
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          {
+            echo "storeFile=$RUNNER_TEMP/release.jks"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > keystore.properties
+
+      - name: Version of the build
+        id: version
+        run: |
+          base=$(sed -n 's/^appVersion=//p' gradle.properties)
+          echo "version=${base}-dev.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
+      - name: Build the APK and the plugin zip
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          # Client ID of the Simkl app of Télé (AUTH V2, public: no secret), built into the build; empty: none
+          SIMKL_CLIENT_ID: ${{ secrets.SIMKL_CLIENT_ID }}
+        run: |
+          scripts/build-release-apk.sh "$VERSION"
+          # The plugin of the build carries the version of the build, so Dispatcharr sees each dev build as new
+          python3 - "$VERSION" <<'PY'
+          import json, sys
+          path = "dispatcharr-plugin/tele_api/plugin.json"
+          with open(path, encoding="utf-8") as handle:
+              plugin = json.load(handle)
+          plugin["version"] = f"{plugin['version'].split('-')[0]}-dev.{sys.argv[1].split('-dev.')[1]}"
+          with open(path, "w", encoding="utf-8") as handle:
+              json.dump(plugin, handle, ensure_ascii=False, indent=2)
+              handle.write("\n")
+          PY
+          dispatcharr-plugin/scripts/build_zip.sh
+          dispatcharr-plugin/scripts/build_repo_manifest.py "dev-v$VERSION" "https://github.com/Sim7b/tele/releases/download/dev/tele_api.json"
+
+      - name: Publish the dev build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          SHA: ${{ github.sha }}
+        run: |
+          tag="dev-v$VERSION"
+          plugin_zip=$(ls dispatcharr-plugin/dist/tele_api-*.zip)
+          gh release create "$tag" --target "$SHA" --prerelease --title "$tag" \
+            --notes "Build of the dev branch, for testing before a stable release. It installs over the stable versions of the same number." \
+            "dist/tele-v${VERSION}.apk" "$plugin_zip#Dispatcharr plugin (Télé API, dev)"
+          # The rolling pre-release of the plugin repository of the dev channel
+          gh release view dev > /dev/null 2>&1 || gh release create dev --target "$SHA" --prerelease --title "Dev channel" \
+            --notes "The Dispatcharr plugin repository of the dev channel, updated by each build of the dev branch."
+          gh release upload dev --clobber dispatcharr-plugin/dist/manifest.json dispatcharr-plugin/dist/tele_api.json

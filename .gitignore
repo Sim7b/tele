@@ -1,0 +1,39 @@
+# Android Studio / Gradle
+*.iml
+.gradle
+.kotlin
+/local.properties
+/.idea
+/build
+/app/build
+/baselineprofile/build
+/captures
+.externalNativeBuild
+.cxx
+.DS_Store
+
+# Build outputs
+*.apk
+*.aab
+
+# Signing keys and secrets: never publish
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+
+# Local working notes (AI assistant, personal server exports)
+GEMINI.md
+.agents/
+channels_sample.json
+epg_sample.json
+epg_visualizer.html
+
+# Release tooling
+node_modules/
+dist/
+
+# Dispatcharr plugin (Python)
+__pycache__/
+*.pyc
+/dispatcharr-plugin/.venv/

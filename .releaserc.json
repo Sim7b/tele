@@ -1,0 +1,43 @@
+{
+  "branches": ["main"],
+  "tagFormat": "v${version}",
+  "plugins": [
+    [
+      "@semantic-release/commit-analyzer",
+      {
+        "preset": "conventionalcommits",
+        "releaseRules": [
+          { "breaking": true, "release": "minor" },
+          { "type": "feat", "release": "patch" }
+        ]
+      }
+    ],
+    ["@semantic-release/release-notes-generator", { "preset": "conventionalcommits" }],
+    [
+      "@semantic-release/changelog",
+      { "changelogFile": "CHANGELOG.md", "changelogTitle": "# Changelog" }
+    ],
+    [
+      "@semantic-release/exec",
+      { "prepareCmd": "scripts/build-release-apk.sh ${nextRelease.version} && dispatcharr-plugin/scripts/build_zip.sh && dispatcharr-plugin/scripts/build_repo_manifest.py ${nextRelease.gitTag}" }
+    ],
+    [
+      "@semantic-release/git",
+      {
+        "assets": ["CHANGELOG.md", "gradle.properties"],
+        "message": "chore(release): ${nextRelease.version} [skip ci]\n\n${nextRelease.notes}"
+      }
+    ],
+    [
+      "@semantic-release/github",
+      {
+        "assets": [
+          { "path": "dist/*.apk" },
+          { "path": "dispatcharr-plugin/dist/*.zip", "label": "Dispatcharr plugin (Télé API)" },
+          { "path": "dispatcharr-plugin/dist/manifest.json", "label": "Dispatcharr plugin repository" },
+          { "path": "dispatcharr-plugin/dist/tele_api.json", "label": "Dispatcharr plugin manifest" }
+        ]
+      }
+    ]
+  ]
+}
