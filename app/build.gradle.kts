@@ -164,7 +164,7 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     // Real org.json implementation: the Android stub throws in local unit tests
-    testImplementation("org.json:json:20260814")
+    testImplementation("org.json:json:20261213")
     testImplementation("com.squareup.okhttp3:mockwebserver3:5.5.1")
     // Android runtime on the JVM: the ViewModel is built as at app startup
     testImplementation("org.robolectric:robolectric:4.18.1")
