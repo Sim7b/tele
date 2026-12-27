@@ -140,7 +140,7 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.8.0")
 
     // QR codes of the API key pages (encoder only)
-    implementation("com.google.zxing:core:3.5.4")
+    implementation("com.google.zxing:core:3.6.0")
 
     // Installs the startup profile (src/main/generated/baselineProfiles) on the TVs that sideload the APK
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
